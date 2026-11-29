@@ -141,7 +141,8 @@ jobs:
         run: uv run --project backend pytest backend/test
 
   frontend-build:
-    runs-on: ubuntu-latest
+    # Playwright 1.59 provides a Chromium build for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Check out repository
@@ -166,6 +167,27 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: pnpm exec ng build --configuration production --output-path /tmp/csxl-ci-build
+
+      - name: Set up Python for hiring stories
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.1"
+          enable-cache: true
+
+      - name: Install hiring story runtime
+        run: |
+          uv sync --project backend --locked --group dev
+          sudo apt-get update
+          sudo apt-get install -y postgresql
+          pnpm --dir frontend exec playwright install --with-deps chromium
+
+      - name: Run multi-actor hiring stories against the production build
+        run: uv run --project backend python -m backend.test.hiring_stories.run --build /tmp/csxl-ci-build/browser --no-pdfs
 
   production-image:
     runs-on: ubuntu-latest
