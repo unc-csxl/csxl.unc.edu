@@ -73,3 +73,9 @@ The Payroll, Coordinator and Instructor guides in `artifacts/hiring-stories/guid
 | `--pytest backend/test` | Run the backend tests against a fresh private cluster. |
 
 Set `PGBIN` if the PostgreSQL server tools live outside the directory reported by `pg_config --bindir`. The generated PDF directories are ignored by Git.
+
+### When CI runs the journeys
+
+On a pull request, the frontend build runs the full hiring suite with `--no-pdfs` when the PR changes a watched path. These include the home page, profile, and course card, as well as authentication, migrations, dependencies, and the guides themselves. CI also runs the journeys if it cannot determine the diff. Unrelated PRs and pushes to `main` skip the hiring steps. [Watched paths](../.github/scripts/hiring-e2e-diff.sh)
+
+To run the journeys manually, open **Actions → CI → Run workflow**, select the branch, and start the run. This builds the frontend and runs the hiring journeys with synthetic data.
