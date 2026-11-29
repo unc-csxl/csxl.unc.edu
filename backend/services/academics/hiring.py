@@ -12,7 +12,9 @@ from datetime import datetime
 
 from backend.models.pagination import Paginated, PaginationParams
 from ...database import db_session
-from ..permission import PermissionService
+from . import offer_records as offers
+from .offer_records import require
+from ...entities import HiringCycleEntity
 from ...models.user import User
 from ...models.comp_227 import Comp227
 from ...models.academics.section_member import RosterRole
@@ -39,6 +41,9 @@ from ...models.academics.hiring.application_review import (
     ApplicationReviewOverview,
     ApplicationReviewStatus,
     ApplicationReviewCsvRow,
+    ReviewLevel,
+    HigherRankedSelection,
+    InstructorContact,
 )
 from ...models.academics.hiring.phd_application import PhDApplicationReview
 from ...models.academics.hiring.hiring_assignment import *
@@ -47,6 +52,44 @@ from ...models.academics.hiring.hiring_level import *
 __authors__ = ["Ajay Gandecha", "Kris Jordan"]
 __copyright__ = "Copyright 2024"
 __license__ = "MIT"
+
+
+def review_level_choices(
+    application: ApplicationEntity, levels: list[HiringLevelEntity]
+) -> tuple[list[ReviewLevel], int | None]:
+    """Match active catalog levels to the application the student submitted."""
+    program = (application.program_pursued or "").strip().upper()
+    if application.type in {"new_uta", "returning_uta"}:
+        classification = HiringLevelClassification.UG
+    elif application.type == "gta" and program in {"PHD", "PHD (ABD)"}:
+        classification = HiringLevelClassification.PHD
+    elif application.type == "gta" and program in {"MS", "BS/MS"}:
+        classification = HiringLevelClassification.MS
+    else:
+        return [], None
+
+    # The catalog groups both PhD rates under PhD. ABD is identified in the level title.
+    candidates = [
+        level
+        for level in levels
+        if level.classification == classification
+        and (
+            classification != HiringLevelClassification.PHD
+            or ("ABD" in level.title.upper()) == (program == "PHD (ABD)")
+        )
+    ]
+    default = next(
+        (
+            level.id
+            for level in candidates
+            if level.load == 1 and not level.course_credit
+        ),
+        None,
+    )
+    return [
+        ReviewLevel(id=level.id, title=level.title, load=level.load)
+        for level in candidates
+    ], default
 
 
 class HiringService:
@@ -65,6 +108,134 @@ class HiringService:
         self._session = session
         self._permission = permission
 
+    def _preference_access(self, subject, site):
+        """Authorize preference reads and return whether the actor may rank for this site."""
+        if self._is_instructor(subject, site):
+            return True
+        resource = f"course_site/{site.id}"
+        if site.term.hiring_cycle:
+            if self._permission.check(subject, "hiring.rank", resource):
+                return True
+            if self._permission.check(subject, "hiring.admin", "*"):
+                return False
+        self._permission.enforce(subject, "hiring.get_status", resource)
+        return not site.term.hiring_cycle
+
+    def _review_catalog(self, site, *, lock=False):
+        catalog = "offers" if site.term.hiring_cycle else "legacy"
+        query = (
+            select(HiringLevelEntity)
+            .where(
+                HiringLevelEntity.is_active,
+                HiringLevelEntity.catalog.in_(["all", catalog]),
+            )
+            .order_by(
+                HiringLevelEntity.load,
+                HiringLevelEntity.course_credit,
+                HiringLevelEntity.id,
+            )
+        )
+        if lock:
+            query = query.with_for_update(read=True)
+        return list(self._session.scalars(query))
+
+    def _course_review(
+        self, site_id: int, review_id: int, *, lock=False
+    ) -> ApplicationReviewEntity:
+        query = select(ApplicationReviewEntity).where(
+            ApplicationReviewEntity.id == review_id,
+            ApplicationReviewEntity.course_site_id == site_id,
+        )
+        review = self._session.scalar(query.with_for_update() if lock else query)
+        require(
+            review is not None, "Application review not found for this course.", 404
+        )
+        return review
+
+    def get_higher_ranked_selections(
+        self, subject: User, course_site_id: int, review_id: int
+    ) -> list[HigherRankedSelection]:
+        site = self._load_course_site(course_site_id)
+        self._preference_access(subject, site)
+        review = self._course_review(site.id, review_id)
+        selections = section_application_table
+        # A site's priority is the earliest of its sections in the submitted list.
+        priority = (
+            select(func.min(selections.c.preference))
+            .select_from(
+                selections.join(
+                    SectionEntity, selections.c.section_id == SectionEntity.id
+                )
+            )
+            .where(
+                selections.c.application_id == review.application_id,
+                SectionEntity.course_site_id == site.id,
+            )
+            .correlate(None)
+            .scalar_subquery()
+        )
+        query = (
+            select(selections.c.preference, SectionEntity)
+            .select_from(selections)
+            .join(SectionEntity, selections.c.section_id == SectionEntity.id)
+            .where(
+                selections.c.application_id == review.application_id,
+                SectionEntity.term_id == site.term_id,
+                selections.c.preference < priority,
+            )
+            .options(
+                joinedload(SectionEntity.course),
+                selectinload(SectionEntity.staff).joinedload(SectionMemberEntity.user),
+            )
+            .order_by(selections.c.preference, SectionEntity.id)
+        )
+        result = []
+        for rank, section in self._session.execute(query):
+            instructors = {
+                m.user_id: m.user
+                for m in section.staff
+                if m.member_role == RosterRole.INSTRUCTOR
+            }
+            result.append(
+                HigherRankedSelection(
+                    rank=rank + 1,
+                    section_id=section.id,
+                    course=f"{section.course.subject_code} {section.course.number}-{section.number}",
+                    title=section.get_title(),
+                    instructors=[
+                        InstructorContact(name=u.full_name(), email=u.email or None)
+                        for u in sorted(
+                            instructors.values(),
+                            key=attrgetter("last_name", "first_name", "id"),
+                        )
+                    ],
+                )
+            )
+        return result
+
+    def set_desired_level(
+        self, subject: User, course_site_id: int, review_id: int, level_id: int | None
+    ):
+        site = self._load_course_site(course_site_id)
+        require(
+            self._preference_access(subject, site),
+            "Only an instructor or delegated ranker can change this preference.",
+            403,
+        )
+        review = self._course_review(site.id, review_id, lock=True)
+        choices, default = review_level_choices(
+            review.application, self._review_catalog(site, lock=True)
+        )
+        require(
+            level_id is None or any(level.id == level_id for level in choices),
+            "Choose an active hiring level for this application.",
+            422,
+        )
+        review.desired_level_id = None if level_id == default else level_id
+        result = review.desired_level_id
+        self._session.commit()
+        return result
+
     def get_status(self, subject: User, course_site_id: int) -> HiringStatus:
         """
         Loads the applications and the current state of hiring for a course site,
@@ -77,10 +248,7 @@ class HiringService:
         site_entity = self._load_course_site(course_site_id)
 
         # Step 1: Ensure that a user can access a course site's hiring.
-        if not self._is_instructor(subject, site_entity):
-            self._permission.enforce(
-                subject, "hiring.get_status", f"course_site/{course_site_id}"
-            )
+        can_rank = self._preference_access(subject, site_entity)
 
         # Step 2: Ensure all applications have an application_review entity.
         self._create_missing_reviews(site_entity)
@@ -91,7 +259,9 @@ class HiringService:
         )
 
         # Step 4: Return the hiring status model
-        return self._hiring_status_model(review_models)
+        result = self._hiring_status_model(review_models)
+        result.can_rank = can_rank
+        return result
 
     def update_status(
         self, subject: User, course_site_id: int, hiring_status: HiringStatus
@@ -107,9 +277,10 @@ class HiringService:
 
         # Step 1: Ensure that a user can access a course site's hiring.
         if not self._is_instructor(subject, site_entity):
-            self._permission.enforce(
-                subject, "hiring.get_status", f"course_site/{course_site_id}"
+            grant = (
+                "hiring.rank" if site_entity.term.hiring_cycle else "hiring.get_status"
             )
+            self._permission.enforce(subject, grant, f"course_site/{course_site_id}")
 
         # Step 2: Update the values for all reviews.
 
@@ -441,7 +612,10 @@ class HiringService:
                 section_application_table.c.application_id,
                 func.min(section_application_table.c.preference),
             )
-            .where(section_application_table.c.application_id.in_(applications.keys()))
+            .where(
+                section_application_table.c.application_id.in_(applications.keys()),
+                section_application_table.c.preference.is_not(None),
+            )
             .where(
                 section_application_table.c.section_id.in_(
                     [section.id for section in site.sections]
@@ -474,25 +648,36 @@ class HiringService:
         applicant_preferences = self._load_application_preferences(
             site_entity, applications
         )
-        return [
-            ApplicationReviewOverview(
-                id=review.id,
-                course_site_id=review.course_site_id,
-                application_id=review.application_id,
-                applicant_id=applications[review.application_id].user_id,
-                application=self._application_model(
-                    applications[review.application_id],
-                    applicants[applications[review.application_id].user_id],
-                ),
-                status=review.status,
-                preference=review.preference,
-                notes=review.notes,
-                applicant_course_ranking=applicant_preferences.get(
-                    review.application_id, 999
-                ),
+        catalog = self._review_catalog(site_entity)
+        models = []
+        for review in application_reviews:
+            options, default = review_level_choices(
+                applications[review.application_id], catalog
             )
-            for review in application_reviews
-        ]
+            models.append(
+                ApplicationReviewOverview(
+                    id=review.id,
+                    desired_level_id=review.desired_level_id
+                    if any(option.id == review.desired_level_id for option in options)
+                    else None,
+                    default_level_id=default,
+                    level_options=options,
+                    course_site_id=review.course_site_id,
+                    application_id=review.application_id,
+                    applicant_id=applications[review.application_id].user_id,
+                    application=self._application_model(
+                        applications[review.application_id],
+                        applicants[applications[review.application_id].user_id],
+                    ),
+                    status=review.status,
+                    preference=review.preference,
+                    notes=review.notes,
+                    applicant_course_ranking=applicant_preferences.get(
+                        review.application_id
+                    ),
+                )
+            )
+        return models
 
     def _application_model(
         self, application: ApplicationEntity, applicant: UserEntity
@@ -604,6 +789,7 @@ class HiringService:
 
         # 3. Assemble the overview models
         hiring_course_site_overviews: list[HiringCourseSiteOverview] = []
+        at = offers.now()
         for course_site_entity in course_site_entities:
             # Find all of the data for a course site overview
             section_entites = course_site_entity.sections
@@ -620,17 +806,35 @@ class HiringService:
                 ]
                 total_enrollment += section_entity.enrolled
 
+            rows = course_site_entity.hiring_assignments
+            workflow = course_site_entity.term.hiring_cycle
+            workflow_assignments = None
+            if workflow:
+                workflow_assignments = []
+                active = []
+                for row in rows:
+                    status = offers.state(row, at)
+                    workflow_assignments.append(
+                        {
+                            **offers.status_fields(row, status),
+                            "actions": offers.allowed(
+                                row, "admin", status, None, offers.terms(row)["credit"]
+                            ),
+                        }
+                    )
+                    if status in offers.ACTIVE:
+                        active.append(row)
+                rows = active
             assignments = sorted(
-                [
-                    assignment.to_overview_model()
-                    for assignment in course_site_entity.hiring_assignments
-                ],
+                [assignment.to_overview_model() for assignment in rows],
                 key=lambda x: x.user.last_name,
             )
             total_cost = sum([assignment.level.salary for assignment in assignments])
-            coverage = self._calculate_coverage(
-                total_enrollment, course_site_entity.hiring_assignments
-            )
+            if workflow:
+                total_cost = sum(float(offers.terms(a)["compensation"]) for a in rows)
+                for a in assignments:
+                    a.notes = ""
+            coverage = self._calculate_coverage(total_enrollment, rows)
 
             # Create overview with found data
             course_site_overview = HiringCourseSiteOverview(
@@ -641,6 +845,8 @@ class HiringService:
                 total_cost=total_cost,
                 coverage=coverage,
                 assignments=assignments,
+                active_assignment_ids=([a.id for a in rows] if workflow else None),
+                workflow_assignments=workflow_assignments,
             )
 
             # Add overview to the list
@@ -657,56 +863,49 @@ class HiringService:
         if course_site_entity is None:
             raise ResourceNotFoundException()
 
-        preferred_review_query = (
-            select(ApplicationReviewEntity)
-            .where(
-                ApplicationReviewEntity.course_site_id == course_site_entity.id,
-                ApplicationReviewEntity.status == ApplicationReviewStatus.PREFERRED,
-            )
-            .order_by(ApplicationReviewEntity.preference)
-            .options(
-                joinedload(ApplicationReviewEntity.application).joinedload(
-                    ApplicationEntity.user
-                )
-            )
-        )
-        preferred_review_entities = self._session.scalars(preferred_review_query).all()
-
-        def to_overview(review: ApplicationReviewEntity) -> ApplicationReviewOverview:
-            return ApplicationReviewOverview(
-                id=review.id,
-                application_id=review.application_id,
-                course_site_id=course_site_entity.id,
-                status=review.status,
-                preference=review.preference,
-                notes=review.notes,
-                application=review.application.to_review_overview_model(),
-                applicant_id=review.application.user_id,
-                applicant_course_ranking=0,
-            )
-
-        reviews = [
-            to_overview(application_review)
-            for application_review in preferred_review_entities
+        reviews = self._to_review_models(course_site_entity)
+        instructor_preferences = [
+            review.application.applicant
+            for review in sorted(reviews, key=attrgetter("preference"))
+            if review.status == ApplicationReviewStatus.PREFERRED
         ]
-
-        instructor_preferences = [review.application.applicant for review in reviews]
 
         assignments_query = (
             select(HiringAssignmentEntity)
             .where(HiringAssignmentEntity.course_site_id == course_site_id)
-            .options(joinedload(HiringAssignmentEntity.user))
+            .options(
+                joinedload(HiringAssignmentEntity.user),
+                selectinload(HiringAssignmentEntity.offers),
+            )
         )
+        if course_site_entity.term.hiring_cycle:
+            assignments_query = assignments_query.order_by(HiringAssignmentEntity.id)
         assignment_entities = self._session.scalars(assignments_query).all()
-        assignments = [
-            assignment.to_overview_model() for assignment in assignment_entities
-        ]
-
-        return HiringAdminCourseOverview(
-            assignments=assignments,
+        overview = HiringAdminCourseOverview(
+            assignments=[],
             reviews=reviews,
             instructor_preferences=instructor_preferences,
         )
+        if course_site_entity.term.hiring_cycle:
+            at = offers.now()
+            overview.workflow_assignments = offers.course_assignments(
+                offers.views(self._session, assignment_entities, "admin", at)
+            )
+            active_statuses = {status.value for status in offers.ACTIVE}
+            active = [
+                item
+                for item in overview.workflow_assignments
+                if item["status"] in active_statuses
+            ]
+            overview.active_assignment_ids = [item["id"] for item in active]
+            overview.total_cost = sum(
+                float(item["terms"]["compensation"]) for item in active
+            )
+        else:
+            overview.assignments = [
+                row.to_overview_model() for row in assignment_entities
+            ]
+        return overview
 
     def create_hiring_assignment(
         self, subject: User, assignment: HiringAssignmentDraft
@@ -715,11 +914,33 @@ class HiringService:
         # 1. Check user permissions
         self._permission.enforce(subject, "hiring.admin", "*")
         # 2. Create the entity and persist.
+        site = self._load_course_site(assignment.course_site_id)
+        require(
+            site.term_id == assignment.term_id, "Course site and term must match.", 422
+        )
+        self._legacy_write(assignment.term_id, assignment.status)
         assignment_entity = HiringAssignmentEntity.from_draft_model(assignment)
         self._session.add(assignment_entity)
         self._session.commit()
 
         return assignment_entity.to_overview_model()
+
+    def _legacy_write(self, term_id, status=None):
+        require(
+            not self._session.get(HiringCycleEntity, term_id),
+            "This term requires a versioned offer command.",
+        )
+        require(
+            status is None
+            or status
+            in {
+                HiringAssignmentStatus.DRAFT,
+                HiringAssignmentStatus.COMMIT,
+                HiringAssignmentStatus.FINAL,
+            },
+            "Select a legacy assignment status.",
+            422,
+        )
 
     def finalize_committed_assignments_for_term(
         self, subject: User, term_id: str
@@ -727,6 +948,7 @@ class HiringService:
         """Moves all Commit hiring assignments for a term to Final."""
         self._permission.enforce(subject, "hiring.admin", "*")
 
+        self._legacy_write(term_id)
         result = self._session.execute(
             update(HiringAssignmentEntity)
             .where(
@@ -755,6 +977,7 @@ class HiringService:
             raise ResourceNotFoundException(
                 f"No hiring assignment with ID: {assignment.id}"
             )
+        self._legacy_write(assignment_entity.term_id, assignment.status)
         # 3. Update the data and commit
         assert assignment.level.id is not None
         assignment_entity.hiring_level_id = assignment.level.id
@@ -782,6 +1005,7 @@ class HiringService:
             raise ResourceNotFoundException(
                 f"No hiring assignment with ID: {assignment_id}"
             )
+        self._legacy_write(assignment_entity.term_id)
         model = assignment_entity.to_overview_model()
         # 3. Delete and save
         self._session.delete(assignment_entity)
@@ -814,17 +1038,42 @@ class HiringService:
         # 1. Check user permissions
         self._permission.enforce(subject, "hiring.admin", "*")
         # 2. Try to fetch the level from the database
-        level_entity = self._session.get(HiringLevelEntity, level.id)
+        level_entity = self._session.get(
+            HiringLevelEntity, level.id, with_for_update=True
+        )
         if level_entity is None:
             raise ResourceNotFoundException(f"No hiring level with ID: {level.id}")
         # 3. Update
         assert level.id is not None
+        if (
+            level_entity.title,
+            level_entity.salary,
+            level_entity.load,
+            level_entity.classification,
+            level_entity.course_credit,
+        ) != (
+            level.title,
+            level.salary,
+            level.load,
+            level.classification,
+            level.course_credit,
+        ):
+            used = self._session.scalar(
+                select(HiringAssignmentEntity.id)
+                .where(HiringAssignmentEntity.hiring_level_id == level.id)
+                .limit(1)
+            )
+            require(
+                not used and level_entity.catalog != "offers",
+                "Create a new level to change a rate or load already in use.",
+            )
         level_entity.id = level.id
         level_entity.title = level.title
         level_entity.salary = level.salary
         level_entity.load = level.load
         level_entity.classification = level.classification
         level_entity.is_active = level.is_active
+        level_entity.course_credit = level.course_credit
 
         self._session.commit()
 
@@ -936,10 +1185,7 @@ class HiringService:
         site_entity = self._load_course_site(course_site_id)
 
         # Step 1: Ensure that a user can access a course site's hiring.
-        if not self._is_instructor(subject, site_entity):
-            self._permission.enforce(
-                subject, "hiring.get_status", f"course_site/{course_site_id}"
-            )
+        self._preference_access(subject, site_entity)
 
         # Step 2: Convert all applicants to rows and return
         return [
@@ -1098,11 +1344,21 @@ class HiringService:
             .where(ApplicationEntity.id == application_id)
         )
 
+        application = self._session.get(ApplicationEntity, application_id)
+        workflow = application and self._session.get(
+            HiringCycleEntity, application.term_id
+        )
+        if workflow:
+            assignments_query = select(HiringAssignmentEntity).where(
+                HiringAssignmentEntity.user_id == application.user_id,
+                HiringAssignmentEntity.term_id == application.term_id,
+            )
         return ConflictCheck(
             application_id=application_id,
             assignments=[
                 a.to_summary_overview_model()
                 for a in self._session.scalars(assignments_query).all()
+                if not workflow or offers.state(a, offers.now()) in offers.ACTIVE
             ],
             priorities=priorities,
         )
@@ -1280,6 +1536,11 @@ class HiringService:
             assignment_rows = self._session.scalars(assignment_q).unique().all()
             assignments_parts: list[str] = []
             for a in assignment_rows:
+                if (
+                    application.term.hiring_cycle
+                    and offers.state(a, offers.now()) not in offers.ACTIVE
+                ):
+                    continue
                 section = (
                     a.course_site.sections[0]
                     if len(a.course_site.sections) > 0

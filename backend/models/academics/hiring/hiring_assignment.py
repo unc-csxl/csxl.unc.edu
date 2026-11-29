@@ -1,12 +1,12 @@
-from pydantic import BaseModel
-from enum import Enum
 from datetime import datetime
+from enum import Enum
 
-from ... import PublicUser
-from ... import User
+from pydantic import BaseModel
+
+from ... import PublicUser, User
 from ...academics import CatalogSectionIdentity
-from .hiring_level import HiringLevel
 from .application_review import ApplicationReviewOverview
+from .hiring_level import HiringLevel
 
 __authors__ = ["Ajay Gandecha"]
 __copyright__ = "Copyright 2024"
@@ -17,6 +17,14 @@ class HiringAssignmentStatus(Enum):
     DRAFT = "Draft"
     COMMIT = "Commit"
     FINAL = "Final"
+    SENT = "Offer Open"
+    ACCEPTED = "Student Accepted"
+    DECLINED = "Student Declined"
+    EXPIRED = "Offer Expired"
+    WITHDRAWN = "Offer Withdrawn"
+    AWAITING = "Awaiting I-9"
+    COMPLETED = "Hiring Completed"
+    ENDED = "Ended"
 
 
 class HiringAssignmentBulkUpdateResult(BaseModel):
@@ -104,6 +112,8 @@ class HiringCourseSiteOverview(BaseModel):
     total_enrollment: int
     total_cost: float
     coverage: float
+    active_assignment_ids: list[int] | None = None
+    workflow_assignments: list[dict] | None = None
     assignments: list[HiringAssignmentOverview]
 
 
@@ -115,3 +125,6 @@ class HiringAdminCourseOverview(BaseModel):
     assignments: list[HiringAssignmentOverview]
     reviews: list[ApplicationReviewOverview]
     instructor_preferences: list[PublicUser]
+    workflow_assignments: list[dict] | None = None
+    active_assignment_ids: list[int] | None = None
+    total_cost: float | None = None

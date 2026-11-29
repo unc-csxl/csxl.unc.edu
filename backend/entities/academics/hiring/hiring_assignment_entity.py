@@ -4,7 +4,7 @@ from sqlalchemy import Integer, String, Float, Boolean, ForeignKey, DateTime, In
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import Enum as SQLAlchemyEnum
 from typing import Self
-from datetime import datetime
+from datetime import date, datetime
 
 from backend.models.application import ReleasedHiringAssignment
 
@@ -36,6 +36,7 @@ class HiringAssignmentEntity(EntityBase):
         Index("academics__hiring_term_idx", "term_id", "hiring_level_id", unique=False),
         Index("academics__hiring_course_site_idx", "course_site_id", unique=False),
         Index("academics__hiring_user_idx", "user_id", unique=False),
+        Index("hiring_assignment_user_term", "user_id", "term_id"),
         Index(
             "academics__hiring_application_review_idx",
             "application_review_id",
@@ -66,6 +67,15 @@ class HiringAssignmentEntity(EntityBase):
     # NOTE: This defines a one-to-many relationship between the user and assignments tables.
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), nullable=False)
     user: Mapped["UserEntity"] = relationship(back_populates="hiring_assignments")
+    i9_record_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "academics__hiring__term_i9.id",
+            name="hiring_assignment_i9_record_fk",
+            use_alter=True,
+        ),
+        index=True,
+    )
+    i9_record: Mapped["TermI9Entity | None"] = relationship(foreign_keys=[i9_record_id])
 
     # Optional ID for an application review.
     # NOTE: This defines a one-to-many relationship between the user and assignments tables.
@@ -87,6 +97,15 @@ class HiringAssignmentEntity(EntityBase):
         SQLAlchemyEnum(HiringAssignmentStatus),
         nullable=False,
     )
+
+    revision: Mapped[int] = mapped_column(default=0, server_default="0")
+    offer_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    offers: Mapped[list["IssuedOfferEntity"]] = relationship(
+        order_by="IssuedOfferEntity.version"
+    )
+    i9_requirement: Mapped[str | None]
+    ends_on: Mapped[date | None]
+    hr_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Position number (listed in ConnectCarolina, used for hiring purposes)
     position_number: Mapped[str] = mapped_column(String, nullable=True)

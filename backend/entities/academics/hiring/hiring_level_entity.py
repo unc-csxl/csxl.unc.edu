@@ -39,6 +39,9 @@ class HiringLevelEntity(EntityBase):
     # Is active - Determines whether the hiring level is still used
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
+    catalog: Mapped[str] = mapped_column(String, default="all", server_default="all")
+    course_credit: Mapped[bool] = mapped_column(default=False, server_default="false")
+
     # Assignments made with this level
     # NOTE: This defines a one-to-many relationship between the assignment and level tables.
     hiring_assignments: Mapped[list["HiringAssignmentEntity"]] = relationship(
@@ -49,6 +52,8 @@ class HiringLevelEntity(EntityBase):
     def from_model(cls, model: HiringLevel) -> Self:
         return cls(
             id=model.id,
+            catalog=model.catalog,
+            course_credit=model.course_credit,
             title=model.title,
             salary=model.salary,
             load=model.load,
@@ -59,6 +64,8 @@ class HiringLevelEntity(EntityBase):
     def to_model(self) -> HiringLevel:
         return HiringLevel(
             id=self.id,
+            catalog=self.catalog,
+            course_credit=self.course_credit,
             title=self.title,
             salary=self.salary,
             load=self.load,

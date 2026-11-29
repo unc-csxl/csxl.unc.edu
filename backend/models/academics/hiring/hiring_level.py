@@ -1,5 +1,7 @@
-from pydantic import BaseModel
 from enum import Enum
+
+from typing import Literal
+from pydantic import BaseModel, model_validator
 
 __authors__ = ["Ajay Gandecha"]
 __copyright__ = "Copyright 2024"
@@ -20,3 +22,15 @@ class HiringLevel(BaseModel):
     load: float
     classification: HiringLevelClassification
     is_active: bool
+    catalog: Literal["all", "legacy", "offers"] = "all"
+    course_credit: bool = False
+
+    @model_validator(mode="after")
+    def credit_terms(self):
+        if self.course_credit and (
+            self.salary != 0 or self.classification != HiringLevelClassification.UG
+        ):
+            raise ValueError(
+                "Credit levels require undergraduate classification and zero semester pay."
+            )
+        return self

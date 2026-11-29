@@ -22,6 +22,8 @@ from .api import (
     websocket,
 )
 from .api.academics import course, hiring, my_courses, section, section_member, term
+from .api.academics import hiring_offers
+from .services.academics.offer_expiry import expiry_lifespan
 from .api.admin import facts as admin_facts
 from .api.admin import roles as admin_roles
 from .api.admin import users as admin_users
@@ -52,6 +54,7 @@ Welcome to the UNC Computer Science **Experience Labs** RESTful Application Prog
 
 # Metadata to improve the usefulness of OpenAPI Docs /docs API Explorer
 app = FastAPI(
+    lifespan=expiry_lifespan,
     title="UNC CS Experience Labs API",
     version="0.0.1",
     description=description,
@@ -102,6 +105,7 @@ feature_apis = [
     health,
     office_hours_event,
     office_hours_ticket,
+    hiring_offers,
     hiring,
     admin_facts,
     article,

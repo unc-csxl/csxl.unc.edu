@@ -59,6 +59,8 @@ class TermEntity(EntityBase):
         back_populates="term", cascade="all, delete"
     )
 
+    hiring_cycle: Mapped["HiringCycleEntity | None"] = relationship(lazy="selectin")
+
     @classmethod
     def from_model(cls, model: Term) -> Self:
         """
@@ -72,11 +74,23 @@ class TermEntity(EntityBase):
         return cls(
             id=model.id,
             name=model.name,
+            hiring_cycle=cls._new_hiring_cycle(model.id),
             start=model.start,
             end=model.end,
             applications_open=model.applications_open,
             applications_close=model.applications_close,
         )
+
+    @staticmethod
+    def _new_hiring_cycle(term_id):
+        from .hiring.offer_workflow import HiringCycleEntity
+        from datetime import timezone
+
+        if term_id == "27S":
+            return HiringCycleEntity(
+                default_deadline=datetime(2026, 12, 12, 5, tzinfo=timezone.utc)
+            )
+        return None
 
     def to_model(self) -> Term:
         """
@@ -88,6 +102,9 @@ class TermEntity(EntityBase):
         return Term(
             id=self.id,
             name=self.name,
+            hiring_deadline=self.hiring_cycle.default_deadline
+            if self.hiring_cycle
+            else None,
             start=self.start,
             end=self.end,
             applications_open=self.applications_open,
@@ -104,6 +121,9 @@ class TermEntity(EntityBase):
         return TermDetails(
             id=self.id,
             name=self.name,
+            hiring_deadline=self.hiring_cycle.default_deadline
+            if self.hiring_cycle
+            else None,
             start=self.start,
             end=self.end,
             applications_open=self.applications_open,

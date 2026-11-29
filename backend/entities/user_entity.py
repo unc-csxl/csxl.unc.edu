@@ -89,6 +89,14 @@ class UserEntity(EntityBase):
         back_populates="user"
     )
 
+    def display_onyen(self) -> str:
+        """Suppress the internal identifier of an account awaiting its first SSO login."""
+        return (
+            ""
+            if self.onyen.startswith("pending-") and len(self.onyen) == 32
+            else self.onyen
+        )
+
     def full_name(self) -> str:
         """
         Returns the full name of the user.
@@ -136,7 +144,7 @@ class UserEntity(EntityBase):
         return User(
             id=self.id,
             pid=self.pid,
-            onyen=self.onyen,
+            onyen=self.display_onyen(),
             email=self.email,
             first_name=self.first_name,
             last_name=self.last_name,
@@ -175,7 +183,7 @@ class UserEntity(EntityBase):
     def to_public_model(self) -> PublicUser:
         return PublicUser(
             id=self.id,
-            onyen=self.onyen,
+            onyen=self.display_onyen(),
             first_name=self.first_name,
             last_name=self.last_name,
             pronouns=self.pronouns,
