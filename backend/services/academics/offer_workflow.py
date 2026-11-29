@@ -323,17 +323,17 @@ class OfferWorkflow:
         )
 
     def decision(self, actor, offer_id, cmd):
-        offer = self.get(Offer, offer_id)
-        owner, term = self.db.execute(
-            select(Assignment.user_id, Assignment.term_id).where(
-                Assignment.id == offer.assignment_id
-            )
-        ).one()
-        require(owner == actor.id, "Offer not found.", 404)
+        owned = self.db.execute(
+            select(Offer, Assignment.term_id)
+            .join(Assignment, Assignment.id == Offer.assignment_id)
+            .where(Offer.id == offer_id, Assignment.user_id == actor.id)
+        ).one_or_none()
+        require(owned is not None, "Offer not found.", 404)
+        offer, term = owned
         mutation = Mutation(self.db, actor, f"offer/{offer_id}", cmd)
         if cmd.decision == "Accept":
             # An open offer's level (and pay track) may change before this row is locked.
-            self.lock_student_term(owner, term)
+            self.lock_student_term(actor.id, term)
         row = self.get(Assignment, offer.assignment_id, True)
         require(row.user_id == actor.id, "Offer not found.", 404)
         self.cycle(row.term_id)
@@ -370,7 +370,7 @@ class OfferWorkflow:
                 select(TermI9Entity)
                 .join(Assignment, Assignment.i9_record_id == TermI9Entity.id)
                 .where(
-                    Assignment.user_id == owner,
+                    Assignment.user_id == actor.id,
                     Assignment.term_id == term,
                     Assignment.status.in_(HIRED),
                     or_(Assignment.ends_on.is_(None), Assignment.ends_on >= today),
@@ -731,8 +731,13 @@ class OfferWorkflow:
         m = Mutation(self.db, actor, f"onboarding/{row_id}", cmd)
         if m.result:
             return m.result
-        row = self.get(Assignment, row_id, True)
-        require(row.status in HIRED, "Appointment not found.", 404)
+        row = self.db.scalar(
+            select(Assignment)
+            .where(Assignment.id == row_id, Assignment.status.in_(HIRED))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        require(row is not None, "Appointment not found.", 404)
         self.cycle(row.term_id)
         require(
             row.revision == cmd.revision

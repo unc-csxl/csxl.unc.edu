@@ -295,16 +295,18 @@ def history(
     """The instructor projection contains only milestones for this released course assignment."""
     hr = flow.permissions.check(subject, "hiring.onboarding", "*")
     lead = flow.permissions.check(subject, "hiring.admin", "*")
-    row = flow.get(Assignment, row_id)
-    staff = lead or (hr and row.status in records.HIRED)
+    row = flow.db.get(Assignment, row_id)
+    staff = lead or (hr and row is not None and row.status in records.HIRED)
     instructor = (
         not staff
+        and row is not None
         and row.offer_version > 0
         and HiringService(flow.db, flow.permissions)._is_instructor(
             subject, row.course_site
         )
     )
     require(staff or instructor, "This assignment history is restricted.", 403)
+    require(row is not None, "Record not found.", 404)
     flow.cycle(row.term_id)
     events = flow.db.scalars(
         select(Event)

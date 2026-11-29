@@ -333,27 +333,31 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(request_as, session
         request_as("Tatyana", "POST", assignment + "/actions", json=invite).status_code
         == 404
     )
-    assert (
-        request_as(
+    for path in (assignment, "hiring/assignment/0"):
+        response = request_as(
             "Tatyana",
             "PATCH",
-            assignment + "/onboarding",
+            path + "/onboarding",
             json={**command, "notes": "Unaccepted"},
-        ).status_code
-        == 404
-    )
+        )
+        assert (response.status_code, response.json()) == (
+            404,
+            {"detail": "Appointment not found."},
+        )
     decision = f"hiring/offers/{offer['offer_id']}/decision"
     session.add(PermissionEntity(user_id=2, action="*", resource="*"))
     session.commit()
+    missing = request_as(
+        "Sam", "PUT", "hiring/offers/0/decision", json={**command, "decision": "Accept"}
+    )
+    assert missing.status_code == 404
     for actor in ("Cece", "Tatyana", "Reese", "Ina", "Sam", "Montek"):
         assert request_as(actor, "GET", "hiring/offers/mine").json() == []
         assert request_as(actor, "GET", "profile").json()["pending_ta_offers"] == []
-        assert (
-            request_as(
-                actor, "PUT", decision, json={**command, "decision": "Accept"}
-            ).status_code
-            == 404
+        response = request_as(
+            actor, "PUT", decision, json={**command, "decision": "Accept"}
         )
+        assert response.status_code == 404 and response.json() == missing.json()
     accepted = request_as(
         "Maya", "PUT", decision, json={**command, "decision": "Accept"}
     )
@@ -393,7 +397,10 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(request_as, session
         == 200
     )
     for actor in ("Maya", "Reese", "Sam"):
-        assert request_as(actor, "GET", assignment + "/history").status_code == 403
+        hidden = request_as(actor, "GET", assignment + "/history")
+        missing = request_as(actor, "GET", "hiring/assignment/0/history")
+        assert hidden.status_code == missing.status_code == 403
+        assert hidden.json() == missing.json()
     for actor in ("Ina", "Cole", "Cece", "Tatyana"):
         history = request_as(actor, "GET", assignment + "/history")
         assert history.status_code == 200
