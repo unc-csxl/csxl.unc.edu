@@ -30,6 +30,8 @@ export class NavigationComponent implements OnInit, OnDestroy {
   public checkinPermission$: Observable<boolean>;
   public adminPermission$: Observable<boolean>;
   public ambassadorPermission$: Observable<boolean>;
+  public onboardingPermission$: Observable<boolean>;
+  public summaryPermission$: Observable<boolean>;
   public hiringPermission$: Observable<boolean>;
 
   constructor(
@@ -54,7 +56,12 @@ export class NavigationComponent implements OnInit, OnDestroy {
       'coworking.reservation.*',
       '*'
     );
-    this.hiringPermission$ = this.permission.check('hiring.*', '*');
+    this.hiringPermission$ = this.permission.check('hiring.admin', '*');
+    this.onboardingPermission$ = this.permission.check(
+      'hiring.onboarding',
+      '*'
+    );
+    this.summaryPermission$ = this.permission.check('hiring.summary', '*');
     // Reset the admin settings navigation every time the route changes
     router.events
       .pipe(filter((e) => e instanceof RouterEvent))

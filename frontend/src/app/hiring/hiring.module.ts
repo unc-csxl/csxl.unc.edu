@@ -7,6 +7,9 @@
  * @license MIT
  */
 
+import { ChangeQueueComponent } from './offers/change-queue.component';
+import { WorkspaceComponent } from '../hiring/offers/workspace.component';
+import { HrAppointmentsComponent } from './offers/hr-appointments.component';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
@@ -73,6 +76,9 @@ import { HiringPageComponent } from './hiring-page/hiring-page.component';
     HiringPageComponent
   ],
   imports: [
+    WorkspaceComponent,
+    HrAppointmentsComponent,
+    ChangeQueueComponent,
     CommonModule,
     MatTabsModule,
     MatTableModule,

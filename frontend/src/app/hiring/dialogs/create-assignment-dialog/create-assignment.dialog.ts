@@ -57,6 +57,16 @@ export class CreateAssignmentDialog {
     @Inject(MAT_DIALOG_DATA) public data: CreateAssignmentDialogData
   ) {}
 
+  studentChanged() {
+    const review = this.getApplication();
+    const id = review?.desired_level_id ?? review?.default_level_id;
+    this.createAssignmentForm.controls.level.setValue(
+      this.hiringService
+        .activeHiringlevels()
+        .find((level) => level.id === id) ?? null
+    );
+  }
+
   /** Determines if the form is valid and can be submitted. */
   formIsValid(): boolean {
     return this.createAssignmentForm.valid && this.users.length == 1;
@@ -104,7 +114,7 @@ export class CreateAssignmentDialog {
 
   getApplication(): ApplicationReviewOverview | undefined {
     return this.data.courseAdmin.reviews.find(
-      (a) => a.applicant_id === this.users[0].id
+      (a) => a.applicant_id === this.users[0]?.id
     );
   }
 }

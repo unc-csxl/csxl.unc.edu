@@ -18,17 +18,24 @@ import {
   HiringAssignmentDraft,
   HiringAssignmentOverview,
   HiringLevel,
-  HiringStatus
+  HiringStatus,
+  HigherRankedSelection
 } from './hiring.models';
 import saveAs from 'file-saver';
+import { PermissionService } from '../permission.service';
 
 @Injectable({
   providedIn: 'root'
 })
 export class HiringService {
   /** Constructor */
-  constructor(protected http: HttpClient) {
-    this.getHiringLevels();
+  constructor(
+    protected http: HttpClient,
+    permission: PermissionService
+  ) {
+    permission.check('hiring.admin', '*').subscribe((canManage) => {
+      if (canManage) this.getHiringLevels();
+    });
   }
 
   /**
@@ -51,6 +58,19 @@ export class HiringService {
     status: HiringStatus
   ): Observable<HiringStatus> {
     return this.http.put<HiringStatus>(`/api/hiring/${courseSiteId}`, status);
+  }
+
+  getHigherRankedSelections(siteId: number, reviewId: number) {
+    return this.http.get<HigherRankedSelection[]>(
+      `/api/hiring/${siteId}/reviews/${reviewId}/higher-ranked-selections`
+    );
+  }
+
+  setDesiredLevel(siteId: number, reviewId: number, levelId: number | null) {
+    return this.http.patch<{ desired_level_id: number | null }>(
+      `/api/hiring/${siteId}/reviews/${reviewId}/level`,
+      { desired_level_id: levelId }
+    );
   }
 
   /**
@@ -86,7 +106,9 @@ export class HiringService {
   private hiringLevelsSignal: WritableSignal<HiringLevel[]> = signal([]);
   hiringLevels = this.hiringLevelsSignal.asReadonly();
   activeHiringlevels = computed(() => {
-    return this.hiringLevels().filter((h) => h.is_active);
+    return this.hiringLevels().filter(
+      (h) => h.is_active && h.catalog !== 'offers'
+    );
   });
   getHiringLevels() {
     this.http.get<HiringLevel[]>(`/api/hiring/level`).subscribe((levels) => {

@@ -1,0 +1,136 @@
+.student-offer {
+  max-width: 52rem;
+  margin: 0 0 16px;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+mat-card-header {
+  position: relative;
+  padding: 20px 24px 0;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+h3[mat-card-title] {
+  margin: 0 0 2px;
+  scroll-margin-block-start: 5rem;
+}
+p[mat-card-subtitle] {
+  font-size: 0.88rem;
+  line-height: 1.35;
+  margin: 0;
+}
+mat-card-header .status {
+  order: 1;
+}
+mat-card-content {
+  padding: 0 24px;
+}
+.student-offer h4 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+.student-offer p,
+dd,
+li {
+  line-height: 1.45;
+}
+.next-step {
+  border-radius: 8px;
+  background: var(--hiring-secondary-container);
+  color: var(--hiring-on-secondary-container);
+  padding: 12px 16px;
+  margin: 16px 0 0;
+}
+.next-step p {
+  margin: 0;
+  color: inherit;
+}
+.message {
+  margin: 12px 0 0;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 12px 20px;
+  margin: 20px 0 12px;
+}
+.next-step .deadlines {
+  margin: 12px 0 0;
+}
+.deadlines dt {
+  color: inherit;
+}
+dt {
+  font-size: 0.85rem;
+  color: var(--mat-card-subtitle-text-color, var(--hiring-on-surface));
+}
+dd {
+  font-weight: 550;
+  margin: 3px 0 0;
+}
+.condition {
+  margin-top: 16px;
+}
+.return-link {
+  margin: 2px 0 0 -12px;
+  text-decoration: none;
+}
+.previous {
+  margin: 12px 0;
+}
+.previous summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+footer {
+  margin: 16px 24px 0;
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--hiring-outline-variant);
+  font-size: 0.9rem;
+}
+footer p {
+  margin: 0 0 4px;
+}
+.instructor-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.instructor-contacts a {
+  margin: 0;
+}
+.decision-dialog .facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  margin: 16px 0;
+}
+.decision-dialog .buttons {
+  justify-content: flex-end;
+}
+.decision-dialog .instructor-contacts {
+  display: grid;
+  gap: 4px;
+}
+.student-offer .buttons button {
+  max-width: 100%;
+  min-height: 40px;
+  height: auto;
+  padding-block: 8px;
+  white-space: normal;
+}
+@media (max-width: 600px) {
+  mat-card-header {
+    padding: 16px 16px 0;
+    flex-wrap: wrap;
+  }
+  mat-card-content {
+    padding: 0 16px;
+  }
+  footer {
+    margin-inline: 16px;
+  }
+}

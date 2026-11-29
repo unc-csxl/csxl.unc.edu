@@ -12,6 +12,13 @@
   padding-top: 0;
 }
 
+.applicant-name {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .preference {
   font-weight: 200;
 }

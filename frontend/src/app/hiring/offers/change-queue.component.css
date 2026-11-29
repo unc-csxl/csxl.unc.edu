@@ -1,0 +1,51 @@
+.queue-panel {
+  border: 0;
+  background: transparent;
+  padding: 20px 4px 4px;
+  margin: 0;
+}
+.case header {
+  align-items: start;
+}
+.case h3 {
+  margin-bottom: 2px;
+}
+.case header p {
+  margin: 0;
+  color: var(--mat-card-subtitle-text-color, var(--hiring-on-surface));
+}
+.case-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 10px 16px;
+  margin: 12px 0;
+}
+.case-fields dt {
+  font-size: 0.83rem;
+  color: var(--mat-card-subtitle-text-color, var(--hiring-on-surface));
+}
+.case-fields dd {
+  margin: 2px 0 0;
+  font-weight: 550;
+}
+.case p,
+.case dd {
+  overflow-wrap: anywhere;
+}
+.case p strong {
+  margin-inline-end: 4px;
+}
+.case-details {
+  border-top: 1px solid var(--hiring-outline-variant);
+  padding-top: 8px;
+  margin-top: 12px;
+}
+.case-details summary {
+  width: fit-content;
+  cursor: pointer;
+  padding: 4px 0;
+  font-weight: 550;
+}
+.overdue {
+  color: var(--hiring-error);
+}

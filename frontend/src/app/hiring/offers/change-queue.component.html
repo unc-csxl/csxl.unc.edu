@@ -1,0 +1,293 @@
+<section class="panel queue-panel">
+  <header>
+    <h2>Needs HR action</h2>
+    <label class="check"
+      ><input
+        type="checkbox"
+        [(ngModel)]="showResolved"
+        (change)="load()" />Include resolved cases</label
+    >
+  </header>
+  @if (processed) {
+    <p role="status">{{ processed }}</p>
+  }
+  @if (queue) {
+    @for (c of queue.items; track c.id) {
+      <article
+        class="case"
+        [attr.data-case]="c.id"
+        [attr.aria-label]="c.kind + ' for ' + c.terms.student">
+        <header>
+          <div>
+            <h3>
+              <span class="title-medium"
+                >{{ c.terms.student }} · {{ c.terms.course }}</span
+              >
+            </h3>
+            <p>
+              {{ c.kind }}
+              @if (c.kind !== 'Hiring level change') {
+                · Case {{ c.id }}
+              }
+            </p>
+          </div>
+          @let status =
+            c.kind === 'Hiring level change'
+              ? c.case_status === 'Resolved'
+                ? 'Processed'
+                : 'Needs processing'
+              : c.case_status;
+          <span class="status" [attr.data-state]="status">{{ status }}</span>
+        </header>
+        @if (c.kind === 'Hiring level change') {
+          <dl class="case-fields">
+            <div>
+              <dt>Previous hiring level</dt>
+              <dd>
+                {{ c.before_terms.level }} ({{
+                  c.before_terms.compensation | currency
+                }})
+              </dd>
+            </div>
+            <div>
+              <dt>Updated hiring level</dt>
+              <dd>
+                {{ c.proposed_terms.level }} ({{
+                  c.proposed_terms.compensation | currency
+                }})
+              </dd>
+            </div>
+            <div>
+              <dt>Effective date</dt>
+              <dd>{{ c.effective_on | date: 'mediumDate' }}</dd>
+            </div>
+          </dl>
+          <p class="case-details">
+            Changed by {{ c.changed_by }} ·
+            {{ c.opened_at | date: 'mediumDate' }}
+          </p>
+          @if (c.case_status === 'Resolved') {
+            <p>
+              Processed by {{ c.owner }} ·
+              {{ c.resolved_at | date: 'mediumDate' }}
+            </p>
+          } @else if (audience === 'hr' && queue.hr) {
+            @if (earlierChangePending(c)) {
+              <p>Process the earlier change for this appointment first.</p>
+            }
+            <button
+              mat-flat-button
+              [disabled]="busy || earlierChangePending(c)"
+              (click)="markProcessed(c)">
+              Mark as Processed
+            </button>
+          }
+        } @else {
+          <dl class="case-fields">
+            <div>
+              <dt>Instruction</dt>
+              <dd>{{ c.instruction }}</dd>
+            </div>
+            <div>
+              <dt>Case owner</dt>
+              <dd>{{ c.owner || 'Unclaimed' }}</dd>
+            </div>
+            @if (c.case_status === 'Open' || c.follow_up_on) {
+              <div>
+                <dt>{{ c.follow_up_on ? 'Follow up' : 'Claim due' }}</dt>
+                <dd>
+                  {{ c.follow_up_on || c.claim_due_on | date: 'mediumDate' }}
+                  @if (c.overdue) {
+                    <strong class="overdue">Overdue</strong>
+                  }
+                </dd>
+              </div>
+            }
+            @if (c.last_working_on) {
+              <div>
+                <dt>Last working day</dt>
+                <dd>{{ c.last_working_on | date: 'mediumDate' }}</dd>
+              </div>
+            }
+            @if (c.effective_on) {
+              <div>
+                <dt>Effective date</dt>
+                <dd>{{ c.effective_on | date: 'mediumDate' }}</dd>
+              </div>
+            }
+          </dl>
+          <p>
+            <strong>{{
+              c.proposed_terms.level ? 'Requested change' : 'Appointment'
+            }}</strong>
+            {{ c.terms.level }} ({{ c.terms.compensation | currency }})
+            @if (c.proposed_terms.level) {
+              → {{ c.proposed_terms.level }} ({{
+                c.proposed_terms.compensation | currency
+              }})
+            }
+          </p>
+          @if (c.outcome) {
+            <p><strong>Payroll outcome</strong> {{ c.outcome }}</p>
+          }
+          <details class="case-details">
+            <summary>Case details and evidence</summary>
+            <dl class="case-fields">
+              <div>
+                <dt>Notice received</dt>
+                <dd>{{ c.reported_on | date: 'mediumDate' }}</dd>
+              </div>
+              <div>
+                <dt>Opened</dt>
+                <dd>{{ c.opened_at | date: 'medium' }}</dd>
+              </div>
+              @if (c.case_status !== 'Open' || c.follow_up_on) {
+                <div>
+                  <dt>Claim deadline</dt>
+                  <dd>{{ c.claim_due_on | date: 'mediumDate' }}</dd>
+                </div>
+              }
+              @if (c.acknowledged_at) {
+                <div>
+                  <dt>Acknowledged on</dt>
+                  <dd>{{ c.acknowledged_at | date: 'medium' }}</dd>
+                </div>
+              }
+              @if (c.resolved_at) {
+                <div>
+                  <dt>Resolved on</dt>
+                  <dd>{{ c.resolved_at | date: 'medium' }}</dd>
+                </div>
+              }
+              <div>
+                <dt>Assignment {{ c.assignment_id }}</dt>
+                <dd>{{ c.assignment_status }}</dd>
+              </div>
+              @if (c.replacement_id) {
+                <div>
+                  <dt>Replacement {{ c.replacement_id }}</dt>
+                  <dd>
+                    {{ c.replacement_status }}
+                    @if (c.replacement_decided_at) {
+                      · {{ c.replacement_decided_at | date: 'medium' }}
+                    }
+                  </dd>
+                </div>
+              }
+              @if (c.position_number) {
+                <div>
+                  <dt>Position number</dt>
+                  <dd>{{ c.position_number }}</dd>
+                </div>
+              }
+              @if (c.epar) {
+                <div>
+                  <dt>ePAR</dt>
+                  <dd>{{ c.epar }}</dd>
+                </div>
+              }
+              @if (c.hr_started_at) {
+                <div>
+                  <dt>HR started</dt>
+                  <dd>{{ c.hr_started_at | date: 'medium' }}</dd>
+                </div>
+              }
+              <div>
+                <dt>Case revision</dt>
+                <dd>{{ c.case_revision }}</dd>
+              </div>
+            </dl>
+            <p><strong>Evidence</strong> {{ c.evidence }}</p>
+          </details>
+          @if (caseId !== c.id) {
+            <div class="buttons">
+              @for (a of choices(c); track a; let first = $first) {
+                @if (first) {
+                  <button mat-flat-button (click)="select(c, a)">
+                    {{ a }}
+                  </button>
+                } @else {
+                  <button mat-stroked-button (click)="select(c, a)">
+                    {{ a }}
+                  </button>
+                }
+              }
+            </div>
+          } @else {
+            <form (ngSubmit)="submit(c)" #f="ngForm">
+              <h4>{{ action }}</h4>
+              @if (action !== 'Claim' && action !== 'Set follow-up') {
+                <label
+                  >Evidence, reason or payroll outcome<textarea
+                    name="reference"
+                    [(ngModel)]="reference"
+                    required></textarea>
+                </label>
+              }
+              @if (action === 'Correct case' && c.kind === 'Terms change') {
+                <label
+                  >Corrected hiring level<select
+                    name="level"
+                    [(ngModel)]="levelId">
+                    <option [ngValue]="null">Keep proposed terms</option>
+                    @for (l of levels; track l.id) {
+                      <option [ngValue]="l.id">{{ l.title }}</option>
+                    }
+                  </select></label
+                >
+              }
+              @if (
+                action === 'Authorize end' ||
+                action === 'Correct case' ||
+                action === 'Set follow-up' ||
+                action === 'Claim'
+              ) {
+                <label
+                  >{{
+                    audience === 'hr'
+                      ? 'Next follow-up date'
+                      : c.kind === 'Resignation'
+                        ? 'Corrected last working day'
+                        : 'Effective date'
+                  }}<input
+                    type="date"
+                    name="date"
+                    [(ngModel)]="date"
+                    [required]="
+                      action !== 'Claim' &&
+                      !(action === 'Correct case' && levelId)
+                    "
+                /></label>
+              }
+              @if (action === 'Authorize end') {
+                <label class="check"
+                  ><input
+                    type="checkbox"
+                    name="release"
+                    [(ngModel)]="confirmed"
+                    required />I have the student's written release or
+                  documented administrative authority.</label
+                >
+              }
+              <div class="buttons">
+                <button mat-flat-button [disabled]="busy || f.invalid">
+                  Confirm {{ action }}</button
+                ><button mat-button type="button" (click)="caseId = 0">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          }
+        }
+      </article>
+    } @empty {
+      <p>No payroll changes in this view.</p>
+    }
+  }
+  @if (error) {
+    <p role="alert">
+      {{ error }}
+      <button mat-button (click)="caseId = 0; load()">Reload</button>
+    </p>
+  }
+</section>

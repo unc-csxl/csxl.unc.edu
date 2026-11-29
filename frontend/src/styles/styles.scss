@@ -36,6 +36,20 @@ p {
 ///
 /// @param {theme} $theme: Angular Material theme to apply styles with.
 @mixin global-styles($theme) {
+  hiring-workspace, hiring-placement, hiring-change-queue, hiring-hr-appointments, hiring-assignment-history {
+    @each $role in (surface, on-surface, on-surface-variant, primary, surface-container-high, outline, outline-variant,
+                    primary-container, on-primary-container, secondary-container, on-secondary-container,
+                    tertiary-container, on-tertiary-container, error) {
+      --hiring-#{$role}: #{mat.get-theme-color($theme, $role)};
+    }
+  }
+
+  hiring-assignment-history {
+    @each $scale in (headline-small, title-large, title-medium, title-small, label-large, body-medium, body-small) {
+      --hiring-#{$scale}: #{mat.get-theme-typography($theme, $scale, font)};
+    }
+  }
+
   // NOTE: Refactor this to use css variables on m3 v20 upgrade
   .mdc-linear-progress__primary-bar {
     background-color: mat.get-theme-color($theme, surface-container) !important;

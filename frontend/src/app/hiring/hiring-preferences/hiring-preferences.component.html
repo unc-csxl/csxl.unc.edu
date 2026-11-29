@@ -1,4 +1,4 @@
-<div class="container">
+<div class="container" [attr.aria-busy]="isDropProcessing">
   <mat-pane>
     <mat-card-header>
       <div class="row">
@@ -16,7 +16,7 @@
         #notPreferredList="cdkDropList"
         [cdkDropListData]="notPreferred"
         [cdkDropListConnectedTo]="[notProcessedList, preferredList]"
-        [cdkDropListDisabled]="isDropProcessing"
+        [cdkDropListDisabled]="isDropProcessing || !canRank"
         class="drop-list"
         (cdkDropListDropped)="drop($event)">
         @for (item of notPreferred; track item.id) {
@@ -50,7 +50,7 @@
         #notProcessedList="cdkDropList"
         [cdkDropListData]="notProcessed"
         [cdkDropListConnectedTo]="[notPreferredList, preferredList]"
-        [cdkDropListDisabled]="isDropProcessing"
+        [cdkDropListDisabled]="isDropProcessing || !canRank"
         class="drop-list"
         (cdkDropListDropped)="drop($event)">
         @for (item of notProcessed; track item.id) {
@@ -65,6 +65,7 @@
           <button
             mat-flat-button
             class="tertiary-button"
+            [disabled]="!canRank"
             (click)="passOnNonFirstChoiceApplicants()">
             <mat-icon>steps</mat-icon>
             Keep Priority #1
@@ -102,7 +103,7 @@
         #preferredList="cdkDropList"
         [cdkDropListData]="preferred"
         [cdkDropListConnectedTo]="[notPreferredList, notProcessedList]"
-        [cdkDropListDisabled]="isDropProcessing"
+        [cdkDropListDisabled]="isDropProcessing || !canRank"
         class="drop-list"
         (cdkDropListDropped)="drop($event)">
         @for (item of preferred; track item.id) {

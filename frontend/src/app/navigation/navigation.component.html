@@ -29,9 +29,13 @@
 
           <!-- Administration -->
           @if (profile$ | async; as profile) {
-            @if (
-              (adminPermission$ | async) || (ambassadorPermission$ | async)
-            ) {
+            @let showAdministration =
+              (adminPermission$ | async) ||
+              (ambassadorPermission$ | async) ||
+              (onboardingPermission$ | async) ||
+              (summaryPermission$ | async) ||
+              (hiringPermission$ | async);
+            @if (showAdministration) {
               <h3 matSubheader>Administration</h3>
             }
             @if (adminPermission$ | async) {
@@ -42,7 +46,11 @@
                 <div matListItemTitle>Admin</div>
               </mat-list-item>
             }
-            @if (hiringPermission$ | async) {
+            @if (
+              (hiringPermission$ | async) ||
+              (onboardingPermission$ | async) ||
+              (summaryPermission$ | async)
+            ) {
               <mat-list-item
                 routerLink="/hiring/admin"
                 [activated]="router.isActive('/hiring/admin', false)">
@@ -58,9 +66,7 @@
                 <div matListItemTitle>XL Ambassador</div>
               </mat-list-item>
             }
-            @if (
-              (adminPermission$ | async) || (ambassadorPermission$ | async)
-            ) {
+            @if (showAdministration) {
               <mat-divider></mat-divider>
             }
           }
@@ -178,27 +184,33 @@
             </button>
           }
           @if (profile$ | async; as profile) {
-            <mat-chip-set class="desktop-profile-chips">
-              <mat-chip class="profile-chip" routerLink="/profile">
-                @if (profile.github_avatar) {
-                  <img
-                    id="profile-icon"
-                    matChipAvatar
-                    [src]="profile.github_avatar"
-                    alt="GitHub Avatar" />
-                } @else {
-                  <mat-icon class="account-circle-icon" matChipAvatar
-                    >account_circle</mat-icon
-                  >
-                }
-                {{
-                  profile.first_name !== ''
-                    ? profile.first_name + ' ' + profile.last_name
-                    : 'Profile'
-                }}
-              </mat-chip>
-            </mat-chip-set>
+            <a
+              class="desktop-profile-chips"
+              routerLink="/profile"
+              aria-label="View your profile"
+              ><mat-chip-set>
+                <mat-chip class="profile-chip">
+                  @if (profile.github_avatar) {
+                    <img
+                      id="profile-icon"
+                      matChipAvatar
+                      [src]="profile.github_avatar"
+                      alt="GitHub Avatar" />
+                  } @else {
+                    <mat-icon class="account-circle-icon" matChipAvatar
+                      >account_circle</mat-icon
+                    >
+                  }
+                  {{
+                    profile.first_name !== ''
+                      ? profile.first_name + ' ' + profile.last_name
+                      : 'Profile'
+                  }}
+                </mat-chip>
+              </mat-chip-set></a
+            >
             <button
+              aria-label="View your profile"
               class="mobile-icon-chips mat-csxl-stroked-icon-button profile-circle-icon"
               type="button"
               mat-icon-button

@@ -1,0 +1,256 @@
+<section aria-label="HR appointments" class="appointments">
+  <div class="toolbar">
+    <mat-form-field
+      class="search-field"
+      appearance="outline"
+      floatLabel="always"
+      subscriptSizing="dynamic">
+      <mat-label>Search</mat-label>
+      <input
+        matInput
+        type="search"
+        placeholder="Name, PID or payroll ID"
+        [(ngModel)]="search"
+        (ngModelChange)="filter(true)" />
+    </mat-form-field>
+    <button
+      mat-stroked-button
+      aria-haspopup="dialog"
+      (click)="openFilters(filterEditor)">
+      <mat-icon>filter_list</mat-icon>Filters
+    </button>
+    <div class="results">
+      @if (loaded) {
+        <span role="status"
+          >{{ length === total ? length : length + ' of ' + total }}
+          {{ filters.status === 'active' ? 'active' : '' }}
+          {{
+            filters.scope === 'paid'
+              ? 'paid'
+              : filters.scope === 'credit'
+                ? 'credit'
+                : ''
+          }}
+          {{ total === 1 ? 'appointment' : 'appointments' }}</span
+        >
+      }
+      <button mat-button (click)="download()">Download CSV</button>
+    </div>
+  </div>
+  @if (activeFilters.length) {
+    <mat-chip-set
+      class="active-filters"
+      aria-label="Applied appointment filters">
+      @for (f of activeFilters; track f.key) {
+        <mat-chip (removed)="removeFilter(f.key)">
+          {{ f.label }}
+          <button
+            matChipRemove
+            [attr.aria-label]="'Remove ' + f.label + ' filter'">
+            <mat-icon>cancel</mat-icon>
+          </button>
+        </mat-chip>
+      }
+    </mat-chip-set>
+  }
+  <ng-template #filterEditor>
+    <h2 mat-dialog-title>Filter appointments</h2>
+    <mat-dialog-content>
+      <div class="filter-fields">
+        <mat-form-field
+          [class.full-row]="!manage"
+          appearance="outline"
+          subscriptSizing="dynamic">
+          <mat-label>Hiring status</mat-label>
+          <select matNativeControl [(ngModel)]="draftFilters.status">
+            <option value="active">All active</option>
+            <option value="">All statuses</option>
+            @for (
+              s of [
+                'Student Accepted',
+                'Awaiting I-9',
+                'Hiring Completed',
+                'Ended'
+              ];
+              track s
+            ) {
+              <option>{{ s }}</option>
+            }
+          </select>
+        </mat-form-field>
+        @if (manage) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>I-9 stage</mat-label>
+            <select
+              matNativeControl
+              [(ngModel)]="draftFilters.stage"
+              [disabled]="draftFilters.scope === 'credit'">
+              <option value="">All stages</option>
+              @for (s of stages; track s) {
+                <option>{{ s }}</option>
+              }
+            </select>
+          </mat-form-field>
+        }
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Assigned instructor</mat-label>
+          <select matNativeControl [(ngModel)]="draftFilters.instructor">
+            <option value="">All instructors</option>
+            @for (i of facets.instructors; track i.value) {
+              <option [value]="i.value">{{ i.name }}</option>
+            }
+          </select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Course</mat-label>
+          <select matNativeControl [(ngModel)]="draftFilters.course">
+            <option value="">All courses</option>
+            @for (c of facets.courses; track c) {
+              <option>{{ c }}</option>
+            }
+          </select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Appointment type</mat-label>
+          <select matNativeControl [(ngModel)]="draftFilters.scope">
+            <option value="paid">Paid only</option>
+            <option value="all">{{ paidAndCredit }}</option>
+            <option value="credit">{{ creditOnly }}</option>
+          </select>
+        </mat-form-field>
+        <mat-checkbox
+          [(ngModel)]="draftFilters.missing"
+          [disabled]="draftFilters.scope === 'credit'">
+          {{ missingPayrollLabel }}
+        </mat-checkbox>
+      </div>
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button mat-button class="reset-filters" (click)="resetDraftFilters()">
+        Reset to defaults
+      </button>
+      <button mat-button mat-dialog-close>Cancel</button>
+      <button mat-flat-button [mat-dialog-close]="true">Apply filters</button>
+    </mat-dialog-actions>
+  </ng-template>
+  @if (error) {
+    <p role="alert">
+      {{ error }} <button mat-button (click)="load()">Reload</button>
+    </p>
+  }
+  @if (notice) {
+    <p role="status">{{ notice }}</p>
+  }
+  @if (drafts.size || selected.size) {
+    <div class="batch" aria-label="Appointment actions">
+      @if (selected.size) {
+        <span
+          >{{ selected.size }} selected · {{ selectedStudents }}
+          {{ selectedStudents === 1 ? 'student' : 'students' }}</span
+        >
+        <button
+          mat-stroked-button
+          [disabled]="busy"
+          (click)="prepareInvitations()">
+          Record invitations
+        </button>
+      }
+      @if (drafts.size) {
+        <button mat-flat-button [disabled]="busy" (click)="save()">
+          Save {{ drafts.size }}
+          {{ drafts.size === 1 ? 'appointment' : 'appointments' }}
+        </button>
+      }
+    </div>
+  }
+  @if (loaded) {
+    <div class="scroll">
+      <table aria-label="HR appointment queue">
+        <thead>
+          <tr>
+            @if (manage) {
+              <th>
+                <input
+                  type="checkbox"
+                  aria-label="Select appointments on this page"
+                  [checked]="allSelected"
+                  [indeterminate]="!allSelected && someSelected"
+                  [disabled]="busy || !selectable.length"
+                  (change)="togglePage()" />
+              </th>
+            }
+            <th scope="col">Student / PID</th>
+            <th scope="col">Course / level</th>
+            <th scope="col">Hiring status</th>
+            @if (manage) {
+              <th scope="col">I-9 stage</th>
+            }
+            <th scope="col">Position number</th>
+            <th scope="col">ePAR</th>
+            @if (manage) {
+              <th scope="col">Mark Complete</th>
+            }
+            <th scope="col">
+              <span class="cdk-visually-hidden">Details and actions</span>
+            </th>
+          </tr>
+        </thead>
+        @for (r of rows; track r.id) {
+          <tbody
+            hiringPlacement
+            audience="hr"
+            [termId]="termId"
+            [row]="r"
+            [manage]="manage"
+            [payroll]="drafts.get(r.id)"
+            [selected]="selected.has(r.id)"
+            [locked]="busy"
+            (toggled)="toggle(r)"
+            (edited)="change(r, $event)"
+            (retryEdit)="retry(r)"
+            (saveEdits)="save()"
+            (saved)="saved()"
+            (nextStudent)="saved($event)"></tbody>
+        }
+      </table>
+    </div>
+    @if (!rows.length) {
+      <p>No appointments match these filters.</p>
+    }
+    <mat-paginator
+      [length]="length"
+      [pageIndex]="index"
+      [pageSize]="size"
+      [pageSizeOptions]="[25, 50, 100]"
+      (page)="page($event)"
+      aria-label="Appointment pages" />
+  }
+  <dialog #preview class="offer-dialog" aria-labelledby="invite-title">
+    <h3 id="invite-title">Record invitations</h3>
+    <p>
+      Confirm the invitations already sent through UNC’s I-9 system for
+      {{ invitations.length }}
+      {{ invitations.length === 1 ? 'student' : 'students' }}. Their I-9 stage
+      will update on {{ covered }} covered paid appointments, including
+      appointments outside these filters.
+    </p>
+    @if (skipped) {
+      <p>
+        {{ skipped }} {{ skipped === 1 ? 'student' : 'students' }}
+        {{ skipped === 1 ? 'already has' : 'already have' }} an I-9 in progress
+        or on file and will be skipped.
+      </p>
+    }
+    <div class="buttons">
+      <button
+        mat-flat-button
+        [disabled]="busy || !invitations.length"
+        (click)="recordInvitations()">
+        Confirm recorded invitations</button
+      ><button mat-button (click)="preview.close()">Cancel</button>
+    </div>
+    @if (error) {
+      <p role="alert">{{ error }}</p>
+    }
+  </dialog>
+</section>

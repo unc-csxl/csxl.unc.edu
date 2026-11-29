@@ -17,6 +17,7 @@ import {
   Component,
   computed,
   effect,
+  inject,
   signal,
   WritableSignal
 } from '@angular/core';
@@ -36,7 +37,14 @@ import { ActivatedRoute } from '@angular/router';
 import { Term } from 'src/app/academics/academics.models';
 import { FormControl } from '@angular/forms';
 import { toObservable } from '@angular/core/rxjs-interop';
+import {
+  OfferWorkflowService,
+  localMinute,
+  toInstant,
+  message
+} from '../offers/offer-workflow.service';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { PermissionService } from 'src/app/permission.service';
 
 enum HiringAdminTableSortMethod {
   COURSE = 'Course',
@@ -71,6 +79,16 @@ export class HiringAdminComponent {
       currentTerm: currentTermResolver
     }
   };
+
+  private permissions = inject(PermissionService);
+  protected canManageHiring = computed(() =>
+    this.permissions.checkSignal('hiring.admin', '*')
+  );
+  protected canOpenOnboarding = computed(
+    () =>
+      this.permissions.checkSignal('hiring.onboarding', '*') ||
+      this.permissions.checkSignal('hiring.summary', '*')
+  );
 
   /** Store list of Terms  */
   public terms: Term[];
@@ -157,7 +175,7 @@ export class HiringAdminComponent {
 
   /** Effect that updates the hiring data when the selected term changes. */
   selectedTermEffect = effect(() => {
-    if (this.selectedTermId()) {
+    if (this.selectedTermId() && this.canManageHiring()) {
       const term = this.terms.find(
         (term) => term.id === this.selectedTermId()
       )!;
@@ -174,6 +192,7 @@ export class HiringAdminComponent {
     private route: ActivatedRoute,
     protected hiringService: HiringService,
     protected academicsService: AcademicsService,
+    private workflow: OfferWorkflowService,
     private snackBar: MatSnackBar
   ) {
     // Initialize data from resolvers
@@ -183,14 +202,44 @@ export class HiringAdminComponent {
     };
 
     this.terms = data.terms;
-    this.selectedTermId.set(data.currentTerm?.id ?? undefined);
+    this.selectedTermId.set(
+      this.terms.find(
+        (t) => t.id === this.route.snapshot.queryParamMap.get('term')
+      )?.id ??
+        data.currentTerm?.id ??
+        this.terms.at(-1)?.id
+    );
   }
 
   /**
    * Reload the data on the creation and deletion of assignments so that
    * the coverage calculations can be re-performed.
    */
+  queueRefresh = 0;
+  editingCycle = false;
+  cycleDeadline = '';
+  editCycle() {
+    this.cycleDeadline = localMinute(
+      this.selectedTerm().hiring_deadline!,
+      true
+    );
+    this.editingCycle = true;
+  }
+  async saveCycle() {
+    try {
+      const deadline = toInstant(this.cycleDeadline, true);
+      const term = this.selectedTerm();
+      await this.workflow.write('PUT', 'admin/' + term.id + '/settings', {
+        default_deadline: deadline
+      });
+      term.hiring_deadline = deadline;
+      this.editingCycle = false;
+    } catch (e) {
+      this.snackBar.open(message(e), 'Close');
+    }
+  }
   reloadData() {
+    this.queueRefresh++;
     let expanded = this.expandedElement;
     if (this.selectedTermId()) {
       const term = this.terms.find(

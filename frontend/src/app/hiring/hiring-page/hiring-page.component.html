@@ -1,1 +1,5 @@
-<tab-container [links]="links" />
+@if (links.length > 1) {
+  <tab-container [links]="links" />
+} @else {
+  <router-outlet />
+}

@@ -6,7 +6,8 @@
  * @license MIT
  */
 
-import { Component } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Component, inject } from '@angular/core';
 import { ActivatedRoute, Route, Router } from '@angular/router';
 import { isAuthenticated } from 'src/app/gate/gate.guard';
 import { profileResolver } from '../profile.resolver';
@@ -34,6 +35,10 @@ export class ProfilePageComponent {
   };
 
   profile: Profile;
+  protected offerSummary$ = inject(HttpClient).get<{
+    pending: number;
+    historical: number;
+  }>('/api/hiring/offers/mine/summary');
 
   /** Bearer Token Fields */
   public token: string;

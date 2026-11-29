@@ -29,6 +29,7 @@ export class LevelEditorComponent {
 
   /** Level Form */
   public levelForm = this.formBuilder.group({
+    course_credit: new FormControl(false),
     title: new FormControl('', [Validators.required]),
     salary: new FormControl(0.0, [Validators.required]),
     load: new FormControl(0.0, [Validators.required]),

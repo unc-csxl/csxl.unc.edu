@@ -1,0 +1,479 @@
+@if (audience === 'admin') {
+  <tr>
+    <td>
+      @if (row.history_available) {
+        <button
+          type="button"
+          class="text-action"
+          (click)="showHistory()"
+          [attr.aria-label]="
+            'View assignment history for ' + row.terms.student
+          ">
+          {{ row.terms.student }}
+        </button>
+      } @else {
+        <span>{{ row.terms.student }}</span>
+      }
+    </td>
+    <td>
+      {{ row.terms.level }} ({{
+        row.terms.compensation | currency: 'USD' : 'symbol' : '1.0-2'
+      }})
+      @if (levelChange; as change) {
+        <small
+          class="payroll-status"
+          [class.processed]="change.case_status === 'Resolved'">
+          {{
+            change.case_status === 'Resolved'
+              ? 'HR change processed'
+              : 'Needs HR processing'
+          }}
+        </small>
+        @if (change.resolved_at) {
+          <small
+            >{{ change.owner }} ·
+            {{ change.resolved_at | date: 'mediumDate' }}</small
+          >
+        }
+      }
+      @if (row.ends_on) {
+        <small>End effective {{ row.ends_on }}</small>
+      }
+    </td>
+    <td><ng-container *ngTemplateOutlet="badge" /></td>
+    <td [class.expired]="row.status === 'Offer Expired'">
+      {{ row.deadline ? label(row.deadline) : '—' }}
+    </td>
+    <td><ng-container *ngTemplateOutlet="controls" /></td>
+  </tr>
+} @else {
+  <tr class="appointment" [class.selected]="selected">
+    @if (manage) {
+      <td class="selection">
+        @if (row.actions.length) {
+          <input
+            type="checkbox"
+            [attr.aria-label]="
+              'Select ' + row.terms.student + ', ' + row.terms.course
+            "
+            [checked]="selected"
+            [disabled]="locked"
+            (change)="toggled.emit()" />
+        }
+      </td>
+    }
+    <td data-label="Student / PID">
+      @if (row.history_available) {
+        <button
+          type="button"
+          class="text-action"
+          (click)="showHistory()"
+          [attr.aria-label]="
+            'View assignment history for ' + row.terms.student
+          ">
+          {{ row.terms.student }}
+        </button>
+      } @else {
+        <strong>{{ row.terms.student }}</strong>
+      }
+      <small>PID {{ row.pid ?? '—' }}</small>
+    </td>
+    <td data-label="Course / level">
+      <button
+        class="text-action"
+        [attr.aria-expanded]="details"
+        (click)="details = !details">
+        {{ row.terms.course }}</button
+      ><small>{{ row.terms.level }}</small>
+    </td>
+    <td data-label="Hiring status">
+      <ng-container *ngTemplateOutlet="badge" />
+    </td>
+    @if (manage) {
+      <td data-label="I-9 stage">
+        @if (milestoneActions.length) {
+          <button
+            class="text-action"
+            [attr.aria-label]="
+              'I-9 actions for ' + row.terms.student + ' · ' + row.i9_stage
+            "
+            [matMenuTriggerFor]="milestones">
+            {{ row.i9_stage }} ▾
+          </button>
+          <mat-menu #milestones="matMenu">
+            @for (a of milestoneActions; track a) {
+              <button mat-menu-item (click)="select(a)">
+                {{ actionLabel(a) }}
+              </button>
+            }
+          </mat-menu>
+        } @else {
+          {{ row.i9_stage ?? 'Course credit' }}
+        }
+        @if (row.overdue) {
+          <small class="overdue">Overdue</small>
+        }
+        @if (row.i9_stage === 'Section 1 signed' && row.section2_due_on) {
+          <small
+            >Section 2 due
+            {{ row.section2_due_on | date: 'MMM d' : 'UTC' }}</small
+          >
+        }
+        @if (row.i9_stage === 'Invitation sent' && row.first_work_on) {
+          <small
+            >Section 1 due
+            {{ row.first_work_on | date: 'MMM d' : 'UTC' }}</small
+          >
+        }
+      </td>
+    }
+    @for (field of payrollFields; track field) {
+      <td [attr.data-label]="field === 'epar' ? 'ePAR' : 'Position number'">
+        @if (manage && row.actions.includes('Edit onboarding')) {
+          <input
+            class="payroll-id"
+            [attr.aria-label]="
+              (field === 'epar' ? 'ePAR' : 'Position number') +
+              ' for ' +
+              row.terms.student +
+              ', ' +
+              row.terms.course
+            "
+            [class.dirty]="payroll?.fields?.[field] !== undefined"
+            [disabled]="locked"
+            maxlength="128"
+            [value]="payroll?.fields?.[field] ?? row[field] ?? ''"
+            (input)="edited.emit({ field, value: $any($event.target).value })"
+            (keydown.escape)="
+              edited.emit({ field, value: row[field] ?? '' });
+              $any($event.target).value = row[field] ?? ''
+            "
+            (keydown.enter)="saveEdits.emit()" />
+        } @else {
+          {{ row[field] || '—' }}
+        }
+      </td>
+    }
+    @if (manage) {
+      <td class="completion" data-label="Mark Complete">
+        @if (
+          !row.terms.credit &&
+          (row.status === 'Student Accepted' || row.status === 'Awaiting I-9')
+        ) {
+          <button
+            mat-button
+            type="button"
+            [disabled]="locked"
+            (click)="select('Complete paid hiring')">
+            Hired
+          </button>
+        }
+      </td>
+    }
+    <td class="row-actions"><ng-container *ngTemplateOutlet="controls" /></td>
+  </tr>
+  @if (details || payroll?.error) {
+    <tr class="row-details">
+      <td [attr.colspan]="manage ? 9 : 6">
+        @if (details) {
+          <strong>Assigned instructors</strong>
+          @for (i of row.terms.instructors; track i.email) {
+            <a [href]="'mailto:' + i.email">{{ i.name }}</a>
+          }
+          <span
+            >{{ row.terms.credit ? 'Course credit' : 'Semester pay' }} ·
+            {{
+              row.terms.credit
+                ? 'COMP 227'
+                : (row.terms.compensation | currency)
+            }}</span
+          >
+          @if (row.hr_started_at) {
+            <span
+              >HR processing began
+              {{ row.hr_started_at | date: 'mediumDate' }}</span
+            >
+          }
+          @if (row.ends_on) {
+            <span>End effective {{ row.ends_on }}</span>
+          }
+          @if (row.notes) {
+            <p>HR notes · {{ row.notes }}</p>
+          }
+        }
+        @if (payroll?.error) {
+          <p role="alert">
+            {{ payroll?.error }} Current saved values:
+            {{ row.position_number || '—' }} / {{ row.epar || '—' }}.
+            <button mat-button (click)="retryEdit.emit()">
+              Keep my edits against this revision
+            </button>
+          </p>
+        }
+      </td>
+    </tr>
+  }
+}
+<ng-template #badge>
+  <span class="status" [attr.data-state]="row.status">{{
+    statusLabel(row)
+  }}</span>
+</ng-template>
+<ng-template #controls>
+  @if (row.actions.length || row.history_available) {
+    <button
+      mat-icon-button
+      type="button"
+      class="row-menu"
+      [matMenuTriggerFor]="actions"
+      [attr.aria-label]="'Actions for ' + row.terms.student"
+      [title]="'Actions for ' + row.terms.student">
+      <mat-icon>more_vert</mat-icon>
+    </button>
+    <mat-menu #actions="matMenu">
+      @for (a of remainingActions; track a) {
+        <button mat-menu-item (click)="select(a)">{{ actionLabel(a) }}</button>
+      }
+      @if (row.history_available) {
+        <button mat-menu-item (click)="showHistory()">
+          View assignment history
+        </button>
+      }
+    </mat-menu>
+    <dialog
+      #editor
+      class="offer-dialog"
+      [attr.aria-label]="actionLabel(choice)"
+      (close)="dismiss()">
+      @if (choice) {
+        <form (ngSubmit)="submit()" #actionForm="ngForm">
+          <h3>{{ actionLabel(choice) }}</h3>
+          <p>
+            {{ row.terms.student }} · {{ row.terms.course }} ·
+            {{ row.terms.level }}
+          </p>
+          @if (choice === 'Send' || choice === 'Reopen') {
+            <p>
+              Publishing opens the response window immediately. Contact the
+              student outside CSXL.
+            </p>
+          }
+          @if (stageActions.includes(choice)) {
+            <p class="scope-note">
+              This record covers {{ row.covered_count ?? 1 }} paid
+              {{ row.covered_count === 1 ? 'appointment' : 'appointments' }} for
+              {{ row.terms.student }}, including covered appointments outside
+              the current filters.
+            </p>
+            @switch (choice) {
+              @case ('Initiate I-9') {
+                <p>
+                  Record an invitation already sent through UNC’s electronic I-9
+                  system.
+                </p>
+              }
+              @case ('Confirm existing I-9') {
+                <p>
+                  Check continuity of UNC employment and applicable
+                  reverification before confirming an existing record.
+                </p>
+              }
+              @case ('Record Section 1 signed') {
+                <p>
+                  Recording the student’s signature shows the student and their
+                  instructors that they may begin work on their authorized
+                  appointment start date. Section 2 and final hiring paperwork
+                  remain open.
+                </p>
+              }
+              @case ('Record Section 2 certified') {
+                <p>
+                  Record the employer certification. HR can then finish each
+                  appointment’s hiring paperwork.
+                </p>
+              }
+            }
+            @if (showsI9Dates) {
+              @if (loadingDates) {
+                <small role="status">Loading last-used dates…</small>
+              }
+              <label
+                >First paid workday<input
+                  type="date"
+                  name="firstWork"
+                  [disabled]="loadingDates"
+                  [ngModel]="firstWork"
+                  (ngModelChange)="setI9Dates($event)"
+              /></label>
+              <label
+                >Section 2 deadline<input
+                  type="date"
+                  name="sectionDue"
+                  [disabled]="loadingDates || !firstWork"
+                  [min]="firstWork"
+                  [(ngModel)]="sectionDue"
+                  (blur)="setI9Dates(firstWork, sectionDue)"
+              /></label>
+            }
+          }
+          @if (choice === 'Complete paid hiring') {
+            <p>
+              Review the saved appointment details before confirming the hire.
+            </p>
+            <dl class="hire-review" aria-label="Hiring details">
+              <div [class.needs-attention]="hireNeedsVerification">
+                <dt>I-9 status</dt>
+                <dd>
+                  {{ row.i9_stage?.trim() || 'Missing' }}
+                  @if (hireNeedsVerification) {
+                    <small>Verification required before hiring.</small>
+                  }
+                </dd>
+              </div>
+              @for (field of payrollFields; track field) {
+                @let value = row[field]?.trim();
+                <div [class.needs-attention]="!value">
+                  <dt>{{ field === 'epar' ? 'ePAR' : 'Position number' }}</dt>
+                  <dd>{{ value || 'Missing' }}</dd>
+                </div>
+              }
+            </dl>
+            @if (payroll) {
+              <p class="scope-note">
+                This row has unsaved payroll edits. Choose Cancel and save the
+                edits in the table to include them here.
+              </p>
+            }
+          }
+          @if (needsTerms) {
+            <label
+              >Hiring level<select
+                aria-label="Hiring level"
+                name="level"
+                [(ngModel)]="levelId"
+                required>
+                @for (l of availableLevels; track l.id) {
+                  <option [ngValue]="l.id">{{ l.title }}</option>
+                }
+              </select></label
+            >
+          }
+          @if (choice === 'Change Hiring Level') {
+            <p class="scope-note">
+              @if (row.status === 'Offer Open') {
+                This updates the open offer and keeps its response deadline. No
+                email is sent and no HR action is needed.
+              } @else if (row.terms.credit) {
+                This updates the existing credit appointment. The student's
+                original acceptance stays on file.
+              } @else {
+                This updates the existing appointment and sends the change to
+                HR. No additional student acceptance is required.
+              }
+            </p>
+          }
+          @if (needsDeadline) {
+            <label
+              >Respond through (Eastern)<input
+                name="deadline"
+                type="datetime-local"
+                [(ngModel)]="deadline"
+                required
+            /></label>
+          }
+          @if (choice === 'Report resignation') {
+            <label
+              >Notice received on<input
+                name="reported"
+                type="date"
+                [(ngModel)]="reported"
+                required
+            /></label>
+            <label
+              >Last working day (inclusive)<input
+                name="date"
+                type="date"
+                [(ngModel)]="date"
+                required
+            /></label>
+          }
+          @if (
+            choice === 'Report resignation' || choice === 'Finalize credit'
+          ) {
+            <label
+              >Notice or confirmation reference<textarea
+                name="evidence"
+                [(ngModel)]="evidence"
+                required></textarea>
+            </label>
+          }
+          @if (choice === 'Record HR start') {
+            <label
+              >Processing began (Eastern)<input
+                type="datetime-local"
+                name="start"
+                [(ngModel)]="started"
+                required
+            /></label>
+          }
+          @if (choice === 'Edit onboarding') {
+            <label
+              >Position number<input
+                name="position"
+                [(ngModel)]="position" /></label
+            ><label>ePAR<input name="epar" [(ngModel)]="epar" /></label>
+            <label
+              >Private HR notes<textarea
+                name="notes"
+                [(ngModel)]="notes"></textarea>
+            </label>
+          }
+          @if (confirmation) {
+            <label class="check"
+              ><input
+                type="checkbox"
+                name="confirmed"
+                [(ngModel)]="confirmed"
+                required />{{ confirmation }}</label
+            >
+          }
+
+          <div class="buttons">
+            <button
+              mat-flat-button
+              type="submit"
+              [disabled]="
+                busy ||
+                loadingDates ||
+                hireNeedsVerification ||
+                actionForm.invalid ||
+                (choice === 'Change Hiring Level' &&
+                  levelId === row.terms.level_id)
+              ">
+              {{ submitLabel }}
+            </button>
+            @if (
+              choice === 'Record Section 1 signed' ||
+              choice === 'Record Section 2 certified'
+            ) {
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busy || loadingDates || actionForm.invalid"
+                (click)="submit(true)">
+                Record &amp; next student
+              </button>
+            }
+            <button mat-button type="button" (click)="close()">Cancel</button>
+          </div>
+        </form>
+      }
+      @if (error) {
+        <p role="alert">
+          {{ error }}
+          <button mat-button (click)="close(); saved.emit()">Reload</button>
+        </p>
+      }
+    </dialog>
+  }
+</ng-template>

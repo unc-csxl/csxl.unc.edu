@@ -11,5 +11,13 @@ import { MatDialog } from '@angular/material/dialog';
 export class ApplicationCardWidget {
   @Input() item!: ApplicationReviewOverview;
 
+  get positionBadge() {
+    const type = this.item.application.type === 'gta' ? 'GTA' : 'UTA';
+    const level = this.item.level_options.find(
+      (option) => option.id === this.item.desired_level_id
+    );
+    return level && level.load !== 1 ? `${level.load} ${type}` : type;
+  }
+
   constructor(protected dialog: MatDialog) {}
 }

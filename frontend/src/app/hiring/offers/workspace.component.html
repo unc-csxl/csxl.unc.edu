@@ -1,0 +1,415 @@
+<section
+  class="panel"
+  [class.course-pane]="mode === 'admin'"
+  [class.student-panel]="mode === 'student'">
+  @if (
+    (mode === 'student' && termId) || mode === 'admin' || mode === 'instructor'
+  ) {
+    <header>
+      <h2>
+        {{
+          mode === 'student'
+            ? 'My TA offers'
+            : mode === 'instructor'
+              ? title
+              : 'Assignments'
+        }}
+      </h2>
+      @if (mode === 'admin') {
+        <div class="toolbar-actions">
+          <a
+            mat-stroked-button
+            [routerLink]="['/hiring', siteId, 'preferences']"
+            >View Applicants</a
+          ><button mat-stroked-button (click)="open()">+ Assign TA</button>
+        </div>
+      }
+      @if (mode === 'instructor') {
+        <button mat-stroked-button (click)="downloadRoster()">
+          Download CSV
+        </button>
+      }
+    </header>
+  }
+  @if (mode !== 'student') {
+    <div class="filters">
+      <label class="filter-label"
+        >Status<select
+          aria-label="Status filter"
+          [(ngModel)]="status"
+          (change)="filter()">
+          <option value="">All statuses</option>
+          @for (s of statuses; track s) {
+            @if (s !== 'Draft' || mode === 'admin') {
+              <option>{{ s }}</option>
+            }
+          }
+        </select></label
+      >
+      @if (mode === 'instructor') {
+        <label class="filter-label">
+          Search
+          <input type="search" [(ngModel)]="search" (input)="filter()"
+        /></label>
+      }
+      @if (mode === 'admin' && loaded) {
+        <span class="count filter-count"
+          >{{ visible.length }}
+          {{ visible.length === 1 ? 'assignment' : 'assignments' }}</span
+        >
+      }
+    </div>
+  }
+  @if (mode === 'admin') {
+    <dialog
+      #draftEditor
+      class="offer-dialog"
+      aria-label="Assign TA"
+      (close)="draft = false">
+      @if (draft) {
+        <form (ngSubmit)="create()" #f="ngForm">
+          <h3>Assign TA</h3>
+          @if (!user) {
+            <label
+              >Find an existing student<input
+                type="search"
+                name="query"
+                [(ngModel)]="query"
+                (input)="findUsers()"
+            /></label>
+            @for (u of users; track u.id) {
+              <button mat-button type="button" (click)="pick(u)">
+                {{ u.first_name }} {{ u.last_name }} · {{ u.email }}
+              </button>
+            }
+            <label
+              >Assign by PID<input
+                name="pid"
+                [(ngModel)]="pid"
+                (input)="lookupDone = false"
+                pattern="[0-9]{9}"
+                maxlength="9"
+                required
+            /></label>
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="pid.length !== 9"
+              (click)="lookup()">
+              Look up PID
+            </button>
+            @if (lookupDone) {
+              <div class="identity-notice" role="status">
+                <strong>No CSXL account matches PID {{ pid }}.</strong>
+                <p>
+                  To create an account for this PID, enter the student’s first
+                  name, last name, and email below. Select a hiring level, then
+                  choose Save Draft to create the account and reserve the
+                  assignment.
+                </p>
+              </div>
+              <label
+                >First name<input
+                  name="first"
+                  [(ngModel)]="first"
+                  required
+                  maxlength="64" /></label
+              ><label
+                >Last name<input
+                  name="last"
+                  [(ngModel)]="last"
+                  required
+                  maxlength="64" /></label
+              ><label
+                >Email<input
+                  name="email"
+                  type="email"
+                  email
+                  [(ngModel)]="email"
+                  required
+                  maxlength="254"
+              /></label>
+            }
+          } @else {
+            <p>
+              <strong>{{ user.name }}</strong> · {{ user.email }}
+              <button mat-button type="button" (click)="open()">
+                Change student
+              </button>
+            </p>
+          }
+          @if (user && commitments.length) {
+            <h4>Active assignments this term</h4>
+            @for (job of commitments; track job.id) {
+              <p>
+                {{ job.terms.course }} · {{ job.terms.level }} ·
+                <span class="status" [attr.data-state]="job.status">{{
+                  statusLabel(job)
+                }}</span>
+                @if (job.cleared_to_start) {
+                  <span class="status" data-state="Cleared to Work"
+                    >Cleared to Work</span
+                  >
+                }
+              </p>
+            }
+          }
+          <label
+            >Hiring level<select
+              aria-label="Hiring level"
+              name="level"
+              [(ngModel)]="levelId"
+              required>
+              <option [ngValue]="null" disabled>Select a hiring level</option>
+              @for (l of levels; track l.id) {
+                <option [ngValue]="l.id">{{ l.title }}</option>
+              }
+            </select></label
+          >
+          @if (replacements.length) {
+            <label
+              >Replacement for<select
+                name="replacement"
+                [(ngModel)]="replacement">
+                <option [ngValue]="null">Separate appointment</option>
+                @for (c of replacements; track c.id) {
+                  <option [ngValue]="c.id">
+                    Case {{ c.id }} · {{ c.terms.level }}
+                  </option>
+                }
+              </select></label
+            >
+          }
+          <div class="buttons">
+            <button
+              mat-flat-button
+              [disabled]="busy || f.invalid || (!user && !lookupDone)">
+              Save Draft</button
+            ><button mat-button type="button" (click)="closeDraft()">
+              Cancel
+            </button>
+          </div>
+        </form>
+      }
+      @if (err) {
+        <p role="alert">{{ err }}</p>
+      }
+    </dialog>
+  }
+  @if (loaded) {
+    @if (mode === 'admin') {
+      @if (selected) {
+        <button mat-button (click)="selected = 0">Show all assignments</button>
+      }
+      <div class="scroll">
+        <table class="assignment-table" aria-label="Course assignments">
+          <thead>
+            <tr>
+              @for (
+                h of [
+                  'Student',
+                  'Level',
+                  'Status',
+                  'Offer Deadline',
+                  'Actions'
+                ];
+                track h
+              ) {
+                <th scope="col">{{ h }}</th>
+              }
+            </tr>
+          </thead>
+          @for (group of assignmentGroups(visible); track group.label) {
+            @if (group.label) {
+              <tbody>
+                <tr class="assignment-group">
+                  <td colspan="5">
+                    <h3>{{ group.label }}</h3>
+                  </td>
+                </tr>
+              </tbody>
+            }
+            @for (r of group.rows; track r.id) {
+              <tbody
+                hiringPlacement
+                audience="admin"
+                [attr.aria-label]="group.label"
+                [row]="r"
+                [levels]="levels"
+                [levelChange]="latestLevelChanges.get(r.id)"
+                [defaultDeadline]="defaultDeadline"
+                (saved)="saved()"></tbody>
+            }
+          }
+        </table>
+      </div>
+      @if (!visible.length) {
+        <p>No assignments match this view.</p>
+      }
+    } @else if (mode === 'instructor' && roster) {
+      <div class="scroll">
+        <table class="assignment-table" aria-label="Course hiring roster">
+          <thead>
+            <tr>
+              @for (
+                h of ['Name', 'Onyen', 'Email', 'Hiring Level', 'Status'];
+                track h
+              ) {
+                <th scope="col">{{ h }}</th>
+              }
+              @if (roster.has_open_deadline) {
+                <th scope="col">Offer Deadline</th>
+              }
+              @if (roster.has_end_date) {
+                <th scope="col">End Effective</th>
+              }
+            </tr>
+          </thead>
+          @for (group of assignmentGroups(roster.items); track group.label) {
+            <tbody [attr.aria-label]="group.label">
+              @if (group.label) {
+                <tr class="assignment-group">
+                  <th
+                    scope="rowgroup"
+                    [attr.colspan]="
+                      5 +
+                      (roster.has_open_deadline ? 1 : 0) +
+                      (roster.has_end_date ? 1 : 0)
+                    ">
+                    <h3>{{ group.label }}</h3>
+                  </th>
+                </tr>
+              }
+              @for (r of group.rows; track r.id) {
+                <tr
+                  [class.history-row]="r.history_available"
+                  (click)="r.history_available && history(r.id)">
+                  <td [attr.aria-label]="r.student">
+                    @if (r.history_available) {
+                      <button
+                        class="history-link"
+                        type="button"
+                        [attr.aria-label]="
+                          'View assignment history for ' + r.student
+                        "
+                        (click)="$event.stopPropagation(); history(r.id)">
+                        {{ r.student }}
+                      </button>
+                    } @else {
+                      {{ r.student }}
+                    }
+                  </td>
+                  <td>{{ r.onyen }}</td>
+                  <td>{{ r.email }}</td>
+                  <td>{{ r.level }}</td>
+                  <td>
+                    @if (awaitingSection(r); as section) {
+                      <button
+                        type="button"
+                        class="status stage-help"
+                        [attr.data-state]="r.status"
+                        [matTooltip]="section.caption"
+                        #stageHint="matTooltip"
+                        matTooltipPosition="above"
+                        (click)="$event.stopPropagation(); stageHint.show()">
+                        {{ section.label }}
+                      </button>
+                    } @else {
+                      <span class="status" [attr.data-state]="r.status">{{
+                        r.status
+                      }}</span>
+                    }
+                  </td>
+                  @if (roster.has_open_deadline) {
+                    <td>{{ r.deadline ? label(r.deadline) : '—' }}</td>
+                  }
+                  @if (roster.has_end_date) {
+                    <td>{{ r.ends_on || '—' }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          }
+        </table>
+      </div>
+      @if (!roster.items.length) {
+        <p>No issued assignments match this view.</p>
+      }
+      <p class="count roster-count">
+        {{ length }} {{ length === 1 ? 'assignment' : 'assignments' }}
+      </p>
+    } @else {
+      @for (r of visible; track r.id; let i = $index) {
+        @if (mode === 'student') {
+          @if (openCount && openCount < rows.length) {
+            @if (i === 0) {
+              <h2 class="offer-group">
+                Awaiting your response ({{ openCount }})
+              </h2>
+            }
+            @if (i === openCount) {
+              <h2 class="offer-group">Appointments and past offers</h2>
+            }
+          }
+          <hiring-student-offer
+            [row]="r"
+            [focused]="focusOffer === r.id"
+            (saved)="saved()" />
+        }
+      } @empty {
+        <p>
+          {{
+            mode === 'student'
+              ? showUnmatched
+                ? 'We were unable to match your application with a course this term.'
+                : termId
+                  ? 'You have no issued TA offers for this term.'
+                  : 'You have no issued TA offers.'
+              : 'No assignments match this view.'
+          }}
+        </p>
+      }
+    }
+    @if (mode === 'instructor' && length > size) {
+      <div class="buttons">
+        <button mat-button [disabled]="index === 0" (click)="page(-1)">
+          Previous</button
+        >Page {{ index + 1
+        }}<button
+          mat-button
+          [disabled]="(index + 1) * size >= length"
+          (click)="page(1)">
+          Next
+        </button>
+      </div>
+    }
+    @if (mode === 'admin') {
+      <section class="preferences">
+        <h3>Instructor Preferences</h3>
+        <div class="preference-list">
+          @for (p of prefs; track p.id) {
+            <button
+              mat-stroked-button
+              class="preference"
+              [class.assigned]="active(p.id)"
+              (click)="open(p)">
+              {{ active(p.id) ? '✓ ' : '' }}{{ p.first_name }}
+              {{ p.last_name }}
+            </button>
+          } @empty {
+            <p>No preferred students yet.</p>
+          }
+        </div>
+        @if (prefs.length) {
+          <p class="count">
+            ✓ Currently assigned · Select an outlined name to create a draft
+            assignment.
+          </p>
+        }
+      </section>
+    }
+  }
+  @if (err && !draft) {
+    <p role="alert">{{ err }}</p>
+  }
+</section>

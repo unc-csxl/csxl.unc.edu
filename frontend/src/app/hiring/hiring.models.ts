@@ -39,10 +39,22 @@ export interface ApplicationReviewOverview {
   status: ApplicationReviewStatus;
   preference: number;
   notes: string;
-  applicant_course_ranking: number;
+  applicant_course_ranking: number | null;
+  desired_level_id: number | null;
+  default_level_id: number | null;
+  level_options: { id: number; title: string; load: number }[];
+}
+
+export interface HigherRankedSelection {
+  rank: number;
+  section_id: number;
+  course: string;
+  title: string;
+  instructors: { name: string; email: string | null }[];
 }
 
 export interface HiringStatus {
+  can_rank?: boolean;
   not_preferred: ApplicationReviewOverview[];
   not_processed: ApplicationReviewOverview[];
   preferred: ApplicationReviewOverview[];
@@ -62,6 +74,8 @@ export enum HiringLevelClassification {
 }
 
 export interface HiringLevel {
+  catalog?: 'all' | 'legacy' | 'offers';
+  course_credit?: boolean;
   id: number | null;
   title: string;
   salary: number;

@@ -50,6 +50,19 @@ export class ApplicationFormComponent {
     }
   };
 
+  signedOut = false;
+  get signInUrl() {
+    return (
+      '/auth?continue_to=' +
+      encodeURIComponent(
+        '/apply/' +
+          this.route.snapshot.params['term'] +
+          '/' +
+          this.route.snapshot.params['type']
+      )
+    );
+  }
+
   /** Form */
   formGroup!: FormGroup;
   fields!: ApplicationFormField[];
@@ -57,6 +70,10 @@ export class ApplicationFormComponent {
   submissionState = signal<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   application!: Application;
+
+  get hasSubmittedApplication() {
+    return this.application?.id != null;
+  }
 
   term$: Observable<Term>;
   showApplicationAssignmentCard$: Observable<boolean>;
@@ -85,6 +102,8 @@ export class ApplicationFormComponent {
     combineLatest([termId$, type$, profile$])
       .pipe(
         switchMap(([termId, type, profile]: [string, string, Profile]) => {
+          this.signedOut = !profile;
+          if (!profile) return of(null);
           [this.formGroup, this.fields] =
             this.applicationsService.getForm(type);
           this.application = this.buildEmptyApplication(profile, termId, type);
@@ -101,7 +120,9 @@ export class ApplicationFormComponent {
         }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ application }: { application: Application }) => {
+      .subscribe((result) => {
+        if (!result) return;
+        const { application } = result;
         this.application = application;
         this.formGroup.reset(application);
         this.selectedSections.set(application.preferred_sections);
@@ -205,6 +226,15 @@ export class ApplicationFormComponent {
     }
 
     return Math.max(Math.min(...transitionTimes) - now, 1);
+  }
+
+  applicationWindowOpen() {
+    const t = this.term();
+    return (
+      t &&
+      Date.now() >= new Date(t.applications_open).getTime() &&
+      Date.now() <= new Date(t.applications_close).getTime()
+    );
   }
 
   onSubmit() {

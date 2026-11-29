@@ -2,15 +2,18 @@ import {
   Component,
   computed,
   effect,
+  inject,
   signal,
   WritableSignal
 } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Term } from 'src/app/academics/academics.models';
 import {
   currentTermResolver,
   termsResolver
 } from 'src/app/academics/academics.resolver';
+import { PermissionService } from 'src/app/permission.service';
 import { HiringService } from '../hiring.service';
 import { AcademicsService } from 'src/app/academics/academics.service';
 import { Paginated, PaginationParams, Paginator } from 'src/app/pagination';
@@ -45,6 +48,13 @@ export class HiringSummaryComponent {
     }
   };
 
+  private permissions = inject(PermissionService);
+  protected canManageHr = computed(() =>
+    this.permissions.checkSignal('hiring.onboarding', '*')
+  );
+
+  protected payrollTab = signal(false);
+
   /** Store list of Terms  */
   public terms: Term[];
   public selectedTermId: WritableSignal<string | undefined> = signal(undefined);
@@ -55,7 +65,7 @@ export class HiringSummaryComponent {
 
   /** Effect that updates the hiring data when the selected term changes. */
   selectedTermEffect = effect(() => {
-    if (this.selectedTermId()) {
+    if (this.selectedTermId() && !this.selectedTerm()?.hiring_deadline) {
       const term = this.terms.find(
         (term) => term.id === this.selectedTermId()
       )!;
@@ -98,6 +108,7 @@ export class HiringSummaryComponent {
    * Effect that refreshes the  pagination when the search bar text changes.
    */
   searchBarEffect = effect(() => {
+    if (this.selectedTerm()?.hiring_deadline) return;
     // Update the parameters with the new date range
     let paginationParams = this.previousPaginationParams;
     paginationParams.filter = this.searchBarQuery();
@@ -112,6 +123,7 @@ export class HiringSummaryComponent {
   /** Constructor */
   constructor(
     private route: ActivatedRoute,
+    private router: Router,
     protected hiringService: HiringService,
     protected academicsService: AcademicsService
   ) {
@@ -122,18 +134,38 @@ export class HiringSummaryComponent {
     };
 
     this.terms = data.terms;
-    this.selectedTermId.set(data.currentTerm?.id ?? undefined);
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      this.payrollTab.set(params.get('tab') === 'payroll');
+      this.selectedTermId.set(
+        this.terms.find((term) => term.id === params.get('term'))?.id ??
+          data.currentTerm?.id ??
+          this.terms.at(-1)?.id
+      );
+    });
 
     // Load paginated data
     this.assignmentsPaginator = new Paginator<HiringAssignmentSummaryOverview>(
-      `/api/hiring/summary/${data.currentTerm!.id}`
+      `/api/hiring/summary/${this.selectedTermId()}`
     );
+  }
 
-    this.assignmentsPaginator
-      .loadPage(this.previousPaginationParams)
-      .subscribe((page) => {
-        this.assignmentsPage.set(page);
+  selectTab(index: number) {
+    const payroll = index === 1;
+    if (this.payrollTab() !== payroll) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { tab: payroll ? 'payroll' : null },
+        queryParamsHandling: 'merge'
       });
+    }
+  }
+
+  selectTerm(term: string) {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { term },
+      queryParamsHandling: 'merge'
+    });
   }
 
   /** Handles a pagination event for the future office hours table */

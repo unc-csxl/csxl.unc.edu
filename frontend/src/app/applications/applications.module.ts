@@ -8,6 +8,7 @@
  * @license MIT
  */
 
+import { WorkspaceComponent } from '../hiring/offers/workspace.component';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
@@ -34,6 +35,7 @@ import { ApplicationFormFieldWidget } from './widgets/application-form-field-wid
 @NgModule({
   declarations: [ApplicationFormComponent, ApplicationFormFieldWidget],
   imports: [
+    WorkspaceComponent,
     CommonModule,
     ApplicationsRoutingModule,
     RouterModule,

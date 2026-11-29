@@ -1,0 +1,100 @@
+<h2 mat-dialog-title>Assignment history</h2>
+<mat-dialog-content>
+  @if (history; as h) {
+    <header class="summary">
+      <h3>{{ h.student }}</h3>
+      <p>{{ h.course }} · {{ h.level }}</p>
+      <dl class="current">
+        <div>
+          <dt>Appointment</dt>
+          <dd>
+            <span class="status" [attr.data-state]="h.status">{{
+              statusLabel(h)
+            }}</span>
+          </dd>
+        </div>
+        @if (h.i9_stage) {
+          <div>
+            <dt>I-9</dt>
+            <dd>{{ h.i9_stage }}</dd>
+          </div>
+        }
+        @if (h.cleared_to_start) {
+          <div>
+            <dt>Work status</dt>
+            <dd>
+              <span class="status" data-state="Cleared to Work"
+                >Cleared to Work</span
+              >
+            </dd>
+          </div>
+        }
+        @if (h.ends_on) {
+          <div>
+            <dt>End effective</dt>
+            <dd>{{ h.ends_on | date: 'mediumDate' : 'UTC' }}</dd>
+          </div>
+        }
+      </dl>
+    </header>
+    <h3 class="section-title">Activity</h3>
+    @for (group of groups; track group.day) {
+      <h4 class="date">{{ group.day }}</h4>
+      <ol class="timeline">
+        @for (item of group.entries; track item.event.id) {
+          <li>
+            <div class="event-title">{{ item.title }}</div>
+            <small
+              >{{ item.event.actor }} ·
+              <time [attr.datetime]="item.event.at">{{
+                item.time
+              }}</time></small
+            >
+            @for (fact of item.facts; track $index) {
+              <p class="fact">{{ fact }}</p>
+            }
+          </li>
+        }
+      </ol>
+    } @empty {
+      <p>No activity recorded for this appointment yet.</p>
+    }
+    @if (h.versions.length) {
+      <details>
+        <summary>Offer versions ({{ h.versions.length }})</summary>
+        @for (v of h.versions.slice().reverse(); track v.id) {
+          <article>
+            <strong>Offer {{ v.version }} · {{ v.terms.level }}</strong>
+            <p>
+              {{
+                v.terms.credit
+                  ? 'Course credit'
+                  : (v.terms.compensation | currency) + ' per semester'
+              }}
+            </p>
+            <small
+              >Issued {{ v.issued_at | date: 'mediumDate' }} · Respond by
+              {{ deadline(v.deadline) }}</small
+            >
+            @if (v.decision_terms; as signed) {
+              <p>
+                {{ v.decision === 'Accept' ? 'Accepted' : 'Declined' }}
+                {{ v.decided_at | date: 'mediumDate' }} · {{ signed.level }}
+              </p>
+            }
+          </article>
+        }
+      </details>
+    }
+  } @else if (error) {
+    <p role="alert">{{ error }}</p>
+    <button mat-button (click)="load()">Retry</button>
+  } @else {
+    <p role="status">Loading assignment history…</p>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end"
+  ><button mat-button mat-dialog-close>
+    Close history
+  </button></mat-dialog-actions
+>

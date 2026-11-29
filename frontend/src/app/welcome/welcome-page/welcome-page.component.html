@@ -1,34 +1,86 @@
-@if (welcomeOverview()) {
-  <div class="flex w-full flex-col-reverse lg:flex-row">
-    <div class="flex h-auto w-full flex-col lg:h-[91.5vh] lg:w-[70%]">
-      @if (welcomeOverview()!.announcement) {
+<div class="flex w-full flex-col lg:flex-row">
+  <div class="contents lg:flex lg:h-[91.5vh] lg:w-[70%] lg:flex-col">
+    @if (pendingOffers(); as offers) {
+      @if (offers.length) {
+        <mat-card
+          appearance="filled"
+          class="secondary-container-background @container order-first max-w-full! shrink-0"
+          role="region"
+          aria-label="TA offer notification">
+          <div
+            class="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-3 p-4 @xl:grid-cols-[auto_minmax(0,1fr)_auto] @xl:items-center @xl:px-5">
+            <mat-icon
+              class="secondary-icon mt-0.5 self-start"
+              aria-hidden="true">
+              mail
+            </mat-icon>
+            <div class="min-w-0">
+              <mat-card-title role="heading" aria-level="2">
+                {{
+                  offers.length === 1
+                    ? 'You have received a TA position offer'
+                    : 'You have received ' +
+                      offers.length +
+                      ' TA position offers'
+                }}
+              </mat-card-title>
+              <div
+                class="mt-1 flex flex-col gap-x-3 gap-y-1 @lg:flex-row @lg:flex-wrap @lg:items-baseline">
+                @if (offers.length === 1) {
+                  <span class="title-small wrap-anywhere">{{
+                    offers[0].course
+                  }}</span>
+                }
+                <span class="body-medium">
+                  {{ offers.length === 1 ? 'Respond by' : 'Earliest deadline' }}
+                  {{ deadlineLabel(offers[0].deadline) }}
+                </span>
+              </div>
+            </div>
+            <a
+              mat-flat-button
+              class="col-start-2 min-h-12 justify-self-start @xl:col-start-3 @xl:min-h-10"
+              routerLink="/profile/ta-offers"
+              [queryParams]="
+                offers.length === 1 ? { offer: offers[0].id } : {}
+              ">
+              {{ offers.length === 1 ? 'Review offer' : 'Review offers' }}
+            </a>
+          </div>
+        </mat-card>
+      }
+    }
+
+    @if (welcomeOverview(); as overview) {
+      @if (overview.announcement) {
         <banner-card
+          class="order-2"
           type="info"
           [wide]="true"
           icon="campaign"
-          [title]="welcomeOverview()!.announcement!.title"
-          [subtitle]="
-            welcomeOverview()!.announcement!.published | date: 'shortDate'
-          "
-          [body]="welcomeOverview()!.announcement!.synopsis"
+          [title]="overview.announcement!.title"
+          [subtitle]="overview.announcement!.published | date: 'shortDate'"
+          [body]="overview.announcement!.synopsis"
           [bottomActionButton]="true"
           [actionButtonText]="'Read'"
           [linkAction]="true"
-          [link]="'/article/' + welcomeOverview()!.announcement!.slug" />
+          [link]="'/article/' + overview.announcement!.slug" />
       }
       <mat-card
         appearance="outlined"
-        class="max-h-full min-h-0 max-w-full! shrink grow basis-auto border-transparent! lg:flex-auto">
+        class="order-2 max-h-full min-h-0 max-w-full! shrink grow basis-auto border-transparent! lg:flex-auto">
         <mat-card-header>
           <mat-card-title>Latest News</mat-card-title>
         </mat-card-header>
         <mat-card-content class="h-full overflow-y-auto">
-          @for (article of welcomeOverview()!.latest_news; track article.id) {
+          @for (article of overview.latest_news; track article.id) {
             <news-card [article]="article" />
           }
         </mat-card-content>
       </mat-card>
-    </div>
+    }
+  </div>
+  @if (welcomeOverview(); as overview) {
     <div class="flex h-auto w-full flex-col lg:h-[91.5vh] lg:w-[30%]">
       <mat-card appearance="outlined" class="max-w-full! border-transparent!">
         <mat-card-header>
@@ -36,11 +88,11 @@
         </mat-card-header>
         @if (openOperatingHours()) {
           <coworking-operating-hours-panel
-            [operatingHours]="welcomeOverview()!.operating_hours"
+            [operatingHours]="overview.operating_hours"
             [openOperatingHours]="openOperatingHours()" />
         } @else {
           <coworking-operating-hours-panel
-            [operatingHours]="welcomeOverview()!.operating_hours" />
+            [operatingHours]="overview.operating_hours" />
         }
       </mat-card>
       <mat-card
@@ -54,7 +106,7 @@
           </mat-card-header>
           <mat-card-content class="h-full overflow-y-auto">
             <mat-card-subtitle>Coworking Reservations</mat-card-subtitle>
-            @if (welcomeOverview()!.upcoming_reservations.length === 0) {
+            @if (overview.upcoming_reservations.length === 0) {
               <p class="mt-4">
                 You currently have no upcoming reservations in the XL Colab
                 found on the first floor of Sitterson Hall. Reserve a desk or
@@ -68,7 +120,7 @@
               </button>
             }
             @for (
-              reservation of welcomeOverview()!.upcoming_reservations;
+              reservation of overview.upcoming_reservations;
               track reservation.start
             ) {
               <mat-card
@@ -94,7 +146,7 @@
               </mat-card>
             }
             <mat-card-subtitle>Community Events</mat-card-subtitle>
-            @if (welcomeOverview()!.registered_events.length === 0) {
+            @if (overview.registered_events.length === 0) {
               <p class="mb-4">
                 Register for an upcoming community event for them to show up
                 here.
@@ -103,15 +155,12 @@
                 View All Events
               </button>
             }
-            @for (
-              event of welcomeOverview()!.registered_events;
-              track event.id
-            ) {
+            @for (event of overview.registered_events; track event.id) {
               <event-registration-card [event]="event" />
             }
           </mat-card-content>
         }
       </mat-card>
     </div>
-  </div>
-}
+  }
+</div>

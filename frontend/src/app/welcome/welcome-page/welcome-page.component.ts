@@ -9,12 +9,11 @@
 import {
   Component,
   OnInit,
-  Signal,
   WritableSignal,
   computed,
-  effect,
   signal
 } from '@angular/core';
+import { deadlineLabel } from '../../hiring/offers/offer-workflow.service';
 import { WelcomeOverview } from '../welcome.model';
 import { ActivatedRoute } from '@angular/router';
 import { ProfileService } from 'src/app/profile/profile.service';
@@ -50,6 +49,13 @@ export class WelcomePageComponent implements OnInit {
       (hours) => hours.start <= now
     );
   });
+
+  protected readonly deadlineLabel = deadlineLabel;
+  protected readonly pendingOffers = computed(() =>
+    (this.profileService.profile()?.pending_ta_offers ?? []).filter(
+      (offer) => Date.parse(offer.deadline) > Date.now()
+    )
+  );
 
   /** Constructor */
   constructor(
