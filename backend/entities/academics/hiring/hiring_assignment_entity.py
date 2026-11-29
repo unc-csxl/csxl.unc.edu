@@ -11,7 +11,9 @@ from backend.models.application import ReleasedHiringAssignment
 from ...entity_base import EntityBase
 from ....models import PublicUser
 from ....models.roster_role import RosterRole
+from ....models.academics.hiring.conflict_check import ConflictAssignment
 from ....models.academics.hiring.hiring_assignment import (
+    InstructorAssignmentOverview,
     HiringAssignmentStatus,
     HiringAssignmentOverview,
     HiringAssignmentDraft,
@@ -155,7 +157,16 @@ class HiringAssignmentEntity(EntityBase):
             notes=self.notes,
         )
 
-    def to_summary_overview_model(self) -> HiringAssignmentSummaryOverview:
+    def to_instructor_overview(self) -> InstructorAssignmentOverview:
+        return InstructorAssignmentOverview(
+            id=self.id,
+            user=self.user.to_public_model(),
+            level=self.hiring_level.to_model(),
+            status=self.status,
+            i9=self.i9,
+        )
+
+    def to_conflict_assignment(self) -> ConflictAssignment:
         sections = self.course_site.sections
         instructors: list[str] = []
         for section in sections:
@@ -165,15 +176,20 @@ class HiringAssignmentEntity(EntityBase):
                 if staff.member_role == RosterRole.INSTRUCTOR
             ]
 
-        return HiringAssignmentSummaryOverview(
+        return ConflictAssignment(
             id=self.id,
-            application_review_id=self.application_review_id,
             course_site_id=self.course_site_id,
             course="COMP" + self.course_site.sections[0].course.number,
-            user=self.user.to_model(),
-            instructors=", ".join(map(str, list(set(instructors)))),
+            instructors=", ".join(sorted(set(instructors))),
             level=self.hiring_level.to_model(),
             status=self.status,
+        )
+
+    def to_summary_overview_model(self) -> HiringAssignmentSummaryOverview:
+        return HiringAssignmentSummaryOverview(
+            **self.to_conflict_assignment().model_dump(),
+            application_review_id=self.application_review_id,
+            user=self.user.to_model(),
             position_number=self.position_number,
             epar=self.epar,
             i9=self.i9,

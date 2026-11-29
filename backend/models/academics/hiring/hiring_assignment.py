@@ -47,14 +47,17 @@ class HiringAssignmentDraft(BaseModel):
     modified: datetime
 
 
-class HiringAssignmentOverview(BaseModel):
+class InstructorAssignmentOverview(BaseModel):
     id: int | None = None
     user: PublicUser
     level: HiringLevel
     status: HiringAssignmentStatus
+    i9: bool
+
+
+class HiringAssignmentOverview(InstructorAssignmentOverview):
     position_number: str
     epar: str
-    i9: bool
     notes: str
 
 

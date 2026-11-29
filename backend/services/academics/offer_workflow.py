@@ -459,12 +459,14 @@ class OfferWorkflow:
             # The same student/term lock is acquired before every paid workflow row lock.
             person, term = self.db.execute(
                 select(Assignment.user_id, Assignment.term_id).where(
-                    Assignment.id == row_id
+                    Assignment.id == row_id, Assignment.status.in_(HIRED)
                 )
             ).one_or_none() or (None, None)
             require(person is not None, "Assignment not found.", 404)
             self.lock_student_term(person, term)
         row = self.get(Assignment, row_id, True)
+        if hr:
+            require(row.status in HIRED, "Appointment not found.", 404)
         self.cycle(row.term_id)
         at = records.now()
         offer = current_offer(row)
@@ -730,6 +732,7 @@ class OfferWorkflow:
         if m.result:
             return m.result
         row = self.get(Assignment, row_id, True)
+        require(row.status in HIRED, "Appointment not found.", 404)
         self.cycle(row.term_id)
         require(
             row.revision == cmd.revision

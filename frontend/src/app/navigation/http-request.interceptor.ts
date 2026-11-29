@@ -11,6 +11,15 @@ import { Observable, of } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 import { NavigationService } from './navigation.service';
 import { AuthenticationService } from '../authentication.service';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { Router } from '@angular/router';
+
+export function isPermissionDenied(error: HttpErrorResponse): boolean {
+  return (
+    error.status === 403 &&
+    error.headers.get('X-CSXL-Permission-Denied') === 'true'
+  );
+}
 
 @Injectable({
   providedIn: 'root'
@@ -18,7 +27,9 @@ import { AuthenticationService } from '../authentication.service';
 export class HttpRequestInterceptor implements HttpInterceptor {
   constructor(
     private navigationService: NavigationService,
-    private authService: AuthenticationService
+    private authService: AuthenticationService,
+    private router: Router,
+    private snackBar: MatSnackBar
   ) {}
 
   intercept(
@@ -42,7 +53,14 @@ export class HttpRequestInterceptor implements HttpInterceptor {
           if (e.status === 401) {
             this.authService.signOut();
           } else {
-            if (
+            if (isPermissionDenied(e)) {
+              this.snackBar.open(
+                'You do not have permission to access this resource.',
+                'Dismiss',
+                { duration: 8000 }
+              );
+              void this.router.navigateByUrl('/', { replaceUrl: true });
+            } else if (
               e.status === 403 &&
               ['POST', 'PUT', 'PATCH'].includes(request.method)
             ) {

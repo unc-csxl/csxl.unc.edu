@@ -149,6 +149,7 @@ def appointment_page(flow, actor, term, filters, page=None, size=None):
 def filter_options(flow, actor, term):
     if not flow.permissions.check(actor, "hiring.onboarding", "*"):
         flow.enforce(actor, "hiring.summary")
+    flow.cycle(term)
     terms = func.coalesce(Offer.updated_terms, Offer.terms, type_=Offer.terms.type)
     result = flow.db.execute(
         select(terms["course"].as_string(), cast(terms["instructors"], String))

@@ -1302,6 +1302,9 @@ export function registerEdgeCases(story) {
       assert.match(csv, /Maya Student.*Hiring Completed/);
       assert.doesNotMatch(csv, /epar|notes|compensation|i9/i);
       assert.equal((await api(cole, 'assignments/2')).code, 403);
+      await cole.goto('/hiring/2');
+      await cole.waitForURL('**/welcome');
+      await cole.getByText('You do not have permission to access this resource.').waitFor();
     }
   );
   story(

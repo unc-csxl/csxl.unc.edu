@@ -11,6 +11,7 @@ import { filter } from 'rxjs';
 import { TabLink } from '../../shared/tab-container/tab-container.widget';
 
 export interface HiringNavigation {
+  can_view_preferences: boolean;
   has_assignments: boolean;
   has_active: boolean;
   roster: { title: string; term_name: string; uses_offers: boolean } | null;
@@ -53,15 +54,17 @@ export class HiringPageComponent {
       path: base + '/assignments',
       icon: 'assignment'
     };
-    this.links = nav.has_assignments
-      ? nav.has_active
-        ? [assignments, preferences]
-        : [preferences, assignments]
-      : [preferences];
+    this.links = !nav.can_view_preferences
+      ? [assignments]
+      : nav.has_assignments
+        ? nav.has_active
+          ? [assignments, preferences]
+          : [preferences, assignments]
+        : [preferences];
     const child = this.route.snapshot.firstChild?.routeConfig?.path;
     if (
       navigate &&
-      (!child || (child === 'assignments' && !nav.has_assignments))
+      !this.links.some((link) => link.path === base + '/' + child)
     )
       void this.router.navigateByUrl(this.links[0].path, { replaceUrl: true });
   }

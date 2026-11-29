@@ -24,6 +24,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ApplicationDialog } from '../dialogs/application-dialog/application-dialog.dialog';
 import { HttpErrorResponse } from '@angular/common/http';
+import { isPermissionDenied } from '../../navigation/http-request.interceptor';
 
 @Component({
   selector: 'app-hiring-preferences',
@@ -130,6 +131,7 @@ export class HiringPreferencesComponent {
   private saveErrorSnackBar(error: Error) {
     let message = 'Error Saving Preferences: ';
     if (error instanceof HttpErrorResponse) {
+      if (isPermissionDenied(error)) return;
       if (error.status == 403) {
         message +=
           "Request payload blocked by UNC's firewall. Be sure you are connected to Eduroam or via VPN, reload the page, and try again.";

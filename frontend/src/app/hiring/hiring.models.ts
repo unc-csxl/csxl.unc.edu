@@ -110,14 +110,17 @@ export interface HiringAssignmentDraft {
   modified: Date;
 }
 
-export interface HiringAssignmentOverview {
+export interface InstructorAssignmentOverview {
   id: number | null;
   user: PublicProfile;
   level: HiringLevel;
   status: HiringAssignmentStatus;
+  i9: boolean;
+}
+
+export interface HiringAssignmentOverview extends InstructorAssignmentOverview {
   position_number: string;
   epar: string;
-  i9: boolean;
   notes: string;
 }
 
@@ -196,6 +199,9 @@ export interface ApplicationPriority {
 
 export interface ConflictCheck {
   application_id: number;
-  assignments: HiringAssignmentSummaryOverview[];
+  assignments: Pick<
+    HiringAssignmentSummaryOverview,
+    'id' | 'course_site_id' | 'course' | 'instructors' | 'level' | 'status'
+  >[];
   priorities: ApplicationPriority[];
 }

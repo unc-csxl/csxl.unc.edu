@@ -33,7 +33,7 @@ from ...entities.section_application_table import section_application_table
 from ...entities.academics.hiring.hiring_level_entity import HiringLevelEntity
 from ...entities.academics.hiring.hiring_assignment_entity import HiringAssignmentEntity
 
-from ..exceptions import CoursePermissionException, ResourceNotFoundException
+from ..exceptions import ResourceNotFoundException, UserPermissionException
 from ...services import PermissionService
 from ...models.academics.hiring.application_review import (
     HiringStatus,
@@ -108,18 +108,29 @@ class HiringService:
         self._session = session
         self._permission = permission
 
-    def _preference_access(self, subject, site):
-        """Authorize preference reads and return whether the actor may rank for this site."""
-        if self._is_instructor(subject, site):
-            return True
+    def preference_permissions(
+        self, subject, site, instructor: bool
+    ) -> tuple[bool, bool]:
+        """Return the read and ranking permissions for this course site."""
+        if instructor:
+            return True, True
         resource = f"course_site/{site.id}"
-        if site.term.hiring_cycle:
-            if self._permission.check(subject, "hiring.rank", resource):
-                return True
-            if self._permission.check(subject, "hiring.admin", "*"):
-                return False
-        self._permission.enforce(subject, "hiring.get_status", resource)
-        return not site.term.hiring_cycle
+        read = self._permission.check(subject, "hiring.get_status", resource)
+        if not site.term.hiring_cycle:
+            return read, read
+        rank = self._permission.check(subject, "hiring.rank", resource)
+        return rank or read or self._permission.check(
+            subject, "hiring.admin", "*"
+        ), rank
+
+    def _preference_access(self, subject, site):
+        """Authorize preference reads and return whether the actor may rank."""
+        read, rank = self.preference_permissions(
+            subject, site, self._is_instructor(subject, site)
+        )
+        if not read:
+            raise UserPermissionException("hiring.get_status", f"course_site/{site.id}")
+        return rank
 
     def _review_catalog(self, site, *, lock=False):
         catalog = "offers" if site.term.hiring_cycle else "legacy"
@@ -1194,7 +1205,7 @@ class HiringService:
 
     def get_hiring_assignments_for_course_site(
         self, subject: User, course_site_id: int, pagination_params: PaginationParams
-    ) -> Paginated[HiringAssignmentOverview]:
+    ) -> Paginated[InstructorAssignmentOverview]:
         """Gets the Final hiring assignments for one course site."""
         # Step 1: Check permissions
         course_site = self._load_course_site(course_site_id)
@@ -1243,7 +1254,8 @@ class HiringService:
         length = self._session.scalar(count_query) or 0
         return Paginated(
             items=[
-                assignment.to_overview_model() for assignment in assignment_entities
+                assignment.to_instructor_overview()
+                for assignment in assignment_entities
             ],
             length=length,
             params=pagination_params,
@@ -1264,11 +1276,7 @@ class HiringService:
         assignments_query = (
             select(HiringAssignmentEntity)
             .where(HiringAssignmentEntity.course_site_id == course_site_id)
-            .where(
-                HiringAssignmentEntity.status.in_(
-                    [HiringAssignmentStatus.COMMIT, HiringAssignmentStatus.FINAL]
-                )
-            )
+            .where(HiringAssignmentEntity.status == HiringAssignmentStatus.FINAL)
         )
 
         # 3. Return items
@@ -1356,7 +1364,7 @@ class HiringService:
         return ConflictCheck(
             application_id=application_id,
             assignments=[
-                a.to_summary_overview_model()
+                a.to_conflict_assignment()
                 for a in self._session.scalars(assignments_query).all()
                 if not workflow or offers.state(a, offers.now()) in offers.ACTIVE
             ],
@@ -1495,15 +1503,12 @@ class HiringService:
 
         return (row for _, row in sorted(sortable_rows, key=lambda item: item[0]))
 
-    # New: Generate applicant CSV rows for a term with minimal memory use
     def iter_applicants_for_term_csv(self, subject: User, term_id: str):
-        """
-        Yields dict rows for all applicants in a term. Designed to minimize memory usage by
-        iterating over applications and issuing small, targeted queries per applicant.
-        """
-        # Permissions: admin-level export
+        """Authorize before the streaming response sends its headers."""
         self._permission.enforce(subject, "hiring.admin", "*")
+        return self._applicant_csv_rows(term_id)
 
+    def _applicant_csv_rows(self, term_id: str):
         # Get application IDs for the term (avoid loading whole objects at once)
         app_ids = self._session.scalars(
             select(ApplicationEntity.id).where(ApplicationEntity.term_id == term_id)

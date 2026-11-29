@@ -10,7 +10,7 @@ import {
   PaginationParams
 } from 'src/app/pagination';
 import type { HiringNavigation } from '../hiring-page/hiring-page.component';
-import { HiringAssignmentOverview } from '../hiring.models';
+import { InstructorAssignmentOverview } from '../hiring.models';
 import { HiringService } from '../hiring.service';
 
 @Component({
@@ -61,10 +61,11 @@ export class HiringAssignmentsComponent {
           pageSize: DEFAULT_PAGINATION_PARAMS.page_size
         }),
         switchMap(({ pageIndex, pageSize }) =>
-          this.http.get<Paginated<HiringAssignmentOverview, PaginationParams>>(
-            `/api/hiring/assignments/${siteId}`,
-            { params: { page: pageIndex, page_size: pageSize } }
-          )
+          this.http.get<
+            Paginated<InstructorAssignmentOverview, PaginationParams>
+          >(`/api/hiring/assignments/${siteId}`, {
+            params: { page: pageIndex, page_size: pageSize }
+          })
         )
       );
     })

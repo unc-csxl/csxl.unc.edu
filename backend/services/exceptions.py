@@ -5,6 +5,8 @@ These custom exceptions can then be handled peoperly
 at the API level.
 """
 
+PERMISSION_DENIED_HEADERS = {"X-CSXL-Permission-Denied": "true"}
+
 
 class ResourceNotFoundException(Exception):
     """ResourceNotFoundException is raised when a user attempts to access a resource that does not exist."""

@@ -43,19 +43,26 @@ def instructor_navigation(
     hiring: HiringService = Depends(),
 ):
     from backend.entities.office_hours import CourseSiteEntity
-    from backend.entities import HiringCycleEntity
 
     site = flow.get(CourseSiteEntity, site_id)
+    uses_offers = site.term.hiring_cycle is not None
+    instructor = hiring._is_instructor(subject, site)
+    preferences, _ = hiring.preference_permissions(subject, site, instructor)
     if not (
-        hiring._is_instructor(subject, site)
-        or flow.permissions.check(subject, "hiring.admin", "*")
+        instructor
+        or (uses_offers and flow.permissions.check(subject, "hiring.admin", "*"))
         or flow.permissions.check(
             subject, "hiring.get_assignments", f"course_site/{site_id}"
         )
     ):
-        return dict(has_assignments=False, has_active=False, roster=None)
+        require(preferences, "You do not have hiring access for this course.", 403)
+        return dict(
+            can_view_preferences=True,
+            has_assignments=False,
+            has_active=False,
+            roster=None,
+        )
     visible = select(Assignment.id).where(Assignment.course_site_id == site_id)
-    uses_offers = flow.db.get(HiringCycleEntity, site.term_id) is not None
     if uses_offers:
         at = records.now()
         visible = visible.join(
@@ -77,6 +84,7 @@ def instructor_navigation(
         select(visible.exists(), active.exists())
     ).one()
     return dict(
+        can_view_preferences=preferences,
         has_assignments=has_any,
         has_active=has_active,
         roster=dict(
@@ -225,7 +233,9 @@ def bulk_updates(term_id, items, subject, flow, invite=False):
     allowed = set(
         flow.db.scalars(
             select(Assignment.id).where(
-                Assignment.term_id == term_id, Assignment.id.in_(ids)
+                Assignment.term_id == term_id,
+                Assignment.id.in_(ids),
+                Assignment.status.in_(records.HIRED),
             )
         )
     )
@@ -286,7 +296,6 @@ def history(
     hr = flow.permissions.check(subject, "hiring.onboarding", "*")
     lead = flow.permissions.check(subject, "hiring.admin", "*")
     row = flow.get(Assignment, row_id)
-    flow.cycle(row.term_id)
     staff = lead or (hr and row.status in records.HIRED)
     instructor = (
         not staff
@@ -296,6 +305,7 @@ def history(
         )
     )
     require(staff or instructor, "This assignment history is restricted.", 403)
+    flow.cycle(row.term_id)
     events = flow.db.scalars(
         select(Event)
         .where(Event.assignment_id == row_id)

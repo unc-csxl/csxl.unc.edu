@@ -13,6 +13,7 @@ from backend.models.academics.hiring.hiring_assignment import (
     HiringAssignmentStatus as Status,
 )
 from backend.models.roster_role import RosterRole
+from backend.services.exceptions import PERMISSION_DENIED_HEADERS
 
 EASTERN = ZoneInfo("America/New_York")
 ACTIVE = {Status.DRAFT, Status.SENT, Status.ACCEPTED, Status.AWAITING, Status.COMPLETED}
@@ -77,7 +78,9 @@ def now():
 
 def require(condition, detail, code=409):
     if not condition:
-        raise HTTPException(code, detail)
+        raise HTTPException(
+            code, detail, headers=PERMISSION_DENIED_HEADERS if code == 403 else None
+        )
 
 
 def status_label(value):
@@ -276,7 +279,7 @@ def view(row, audience, at, fact, current=None):
                 at=o.decided_at,
                 terms=o.decision_terms or o.terms,
             )
-            for o in ([] if current else row.offers)
+            for o in ([] if current or audience == "summary" else row.offers)
             if o.decision
         ],
     )

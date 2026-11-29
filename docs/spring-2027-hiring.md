@@ -18,6 +18,19 @@ When a student and instructor agree on a different load, the instructor contacts
 
 The home page reads pending assignment IDs, course names and deadlines from `GET /api/profile`. The profile’s cross-term counts come from `GET /api/hiring/offers/mine/summary`. The full offer details and receipts at `/profile/ta-offers` come from `GET /api/hiring/offers/mine`. The term-specific application links (`/apply/27S/new_uta`, `/apply/27S/returning_uta` and `/apply/27S/gta`) also work for a manually assigned student.
 
+## API permissions
+
+| Actor or grant | Server-enforced access |
+| --- | --- |
+| Applicant or offer owner | The signed-in PID identifies the profile, and the stored user ID identifies the application and issued offers. Students can edit their own application and accept or decline their own current offer. The owner check also applies to staff and site administrators. The eligible sections catalog is public. |
+| Course instructor | Instructor membership in any section on the course site grants access to that site's applications, rankings, released roster, CSV and assignment milestones. The instructor history omits private notes, payroll identifiers and other appointments. |
+| Course delegate | On an offer-enabled site, `hiring.get_status` reads preferences, `hiring.rank` also edits them, and `hiring.get_assignments` reads the roster and roster CSV. Each uses `course_site/{id}`. A roster-only delegate sees progress without detailed history or I-9 milestones. Prior terms retain their existing preference-edit grant and release only Final assignments to instructors. |
+| Hiring coordinator · `hiring.admin` | Manage placements, identities for manual hires, levels, deadlines, releases and credit completion. Read course preferences, assignment history, term applicant exports and payroll case progress. Paid onboarding and course ranking have separate grants. |
+| HR · `hiring.onboarding` | Read accepted appointments. Update paid I-9 milestones, dates, position numbers, ePARs and HR notes, individually or in bulk. Follow-up and resolution of a claimed resignation belong to the current HR owner. A takeover requires a reason. |
+| Summary reader · `hiring.summary` | Read and export the staff appointment summary, including payroll identifiers and appointment notes. Offer decision receipts, detailed I-9 milestones, payroll cases and mutations require separate access. |
+
+The project permission service combines direct and role grants. Conflict checks use `hiring.conflict_check` on `*`. Graduate applicant exports and course-site creation use their own grants on `course_sites/term:{id}`. Application administration uses the separate `applications.create`, `applications.update` and `applications.delete` grants.
+
 ## Work readiness and history
 
 Instructors enter through **My Courses → Hiring**. Active assignments appear first. The instructor roster and coordinator’s course pane group placements under **Cleared to Work**, **Pending** and **Inactive**, then order by hiring progress and name. Instructors can open an assigned student’s course-specific history. HR notes and payroll identifiers are restricted to staff.

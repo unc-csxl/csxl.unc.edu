@@ -22,6 +22,7 @@ from backend.models.pagination import Paginated, PaginationParams
 from ...services.academics import HiringService
 
 from ...models.academics.hiring.application_review import (
+    ApplicationReviewCsvRow,
     DesiredLevel,
     HigherRankedSelection,
     HiringStatus,
@@ -240,7 +241,6 @@ def appointment_filters(
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
 ):
-    flow.cycle(term_id)
     return hr_appointments.filter_options(flow, subject, term_id)
 
 
@@ -340,14 +340,10 @@ def get_hiring_summary_csv(
         )
     # Get the data
     data = hiring_service.get_hiring_summary_for_csv(subject, term_id)
-    # Create IO Stream
     stream = io.StringIO()
-    # Create dictionary writer to convert objects to CSV rows
-    # Note: __dict__ converts the Pydantic model into a dictionary of key-value
-    # pairs, enabling access of the object's keys.
-    wr = csv.DictWriter(stream, delimiter=",", fieldnames=list(data[0].__dict__.keys()))
+    wr = csv.DictWriter(stream, fieldnames=HiringAssignmentCsvRow.model_fields)
     wr.writeheader()
-    wr.writerows([d.__dict__ for d in data])
+    wr.writerows(row.model_dump() for row in data)
     # Create HTTP response of type `text/csv`
     response = StreamingResponse(iter([stream.getvalue()]), media_type="text/csv")
     response.headers["Content-Disposition"] = "attachment; filename=export.csv"
@@ -366,14 +362,10 @@ def get_applicants_for_site_csv(
     """
     # Get the data
     data = hiring_service.get_course_site_hiring_status_csv(subject, course_site_id)
-    # Create IO Stream
     stream = io.StringIO()
-    # Create dictionary writer to convert objects to CSV rows
-    # Note: __dict__ converts the Pydantic model into a dictionary of key-value
-    # pairs, enabling access of the object's keys.
-    wr = csv.DictWriter(stream, delimiter=",", fieldnames=list(data[0].__dict__.keys()))
+    wr = csv.DictWriter(stream, fieldnames=ApplicationReviewCsvRow.model_fields)
     wr.writeheader()
-    wr.writerows([d.__dict__ for d in data])
+    wr.writerows(row.model_dump() for row in data)
     # Create HTTP response of type `text/csv`
     response = StreamingResponse(iter([stream.getvalue()]), media_type="text/csv")
     response.headers["Content-Disposition"] = "attachment; filename=export.csv"
@@ -449,7 +441,7 @@ def get_hiring_assignments_for_course_site(
     flow: OfferWorkflow = Depends(),
     subject: User = Depends(registered_user),
     hiring_service: HiringService = Depends(),
-) -> dict | Paginated[HiringAssignmentOverview]:
+) -> dict | Paginated[InstructorAssignmentOverview]:
     """Retrieves the Final hiring assignments for a course site."""
     pagination_params = PaginationParams(
         page=page, page_size=page_size, order_by=order_by, filter=filter
@@ -570,6 +562,8 @@ def get_applicants_for_term_csv(
         "instructor_selections",
     ]
 
+    rows = hiring_service.iter_applicants_for_term_csv(subject, term_id)
+
     def row_iter():
         # header
         header_buf = io.StringIO()
@@ -577,7 +571,7 @@ def get_applicants_for_term_csv(
         header_writer.writeheader()
         yield header_buf.getvalue()
         # rows
-        for row in hiring_service.iter_applicants_for_term_csv(subject, term_id):
+        for row in rows:
             buf = io.StringIO()
             writer = csv.DictWriter(buf, delimiter=",", fieldnames=fieldnames)
             writer.writerow(row)

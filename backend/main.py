@@ -39,6 +39,7 @@ from .api.office_hours import (
 from .services.exceptions import (
     CourseDataScrapingException,
     CoursePermissionException,
+    PERMISSION_DENIED_HEADERS,
     RecurringOfficeHourEventException,
     ResourceNotFoundException,
     UserPermissionException,
@@ -123,7 +124,9 @@ app.mount("/", static_files.StaticFileMiddleware(directory=Path("./static")))
 # Add application-wide exception handling middleware for commonly encountered API Exceptions
 @app.exception_handler(UserPermissionException)
 def user_permission_exception_handler(request: Request, e: UserPermissionException):
-    return JSONResponse(status_code=403, content={"message": str(e)})
+    return JSONResponse(
+        status_code=403, content={"message": str(e)}, headers=PERMISSION_DENIED_HEADERS
+    )
 
 
 @app.exception_handler(CoursePermissionException)

@@ -1,0 +1,460 @@
+"""Exercise the hiring HTTP boundary with real grants and synthetic identities."""
+
+import csv
+import re
+from contextlib import closing
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.api import authentication
+from backend.database import db_session
+from backend.entities import (
+    HiringAssignmentEntity,
+    HiringCycleEntity,
+    PermissionEntity,
+    RoleEntity,
+    UserEntity,
+)
+from backend.main import app
+from backend.models.academics.hiring.hiring_assignment import HiringAssignmentStatus
+from backend.services.academics import offer_records
+from backend.test.hiring_stories.seed import actors, terms
+
+DEADLINE = "2026-12-15T05:00:00Z"
+
+
+@pytest.fixture
+def request_as(session, monkeypatch):
+    terms(session)
+    session.add(
+        HiringCycleEntity(
+            term_id="27S", default_deadline=datetime.fromisoformat(DEADLINE)
+        )
+    )
+    actors(session)
+    session.commit()
+    monkeypatch.setattr(
+        offer_records, "now", lambda: datetime(2026, 12, 7, tzinfo=timezone.utc)
+    )
+    monkeypatch.setattr(
+        authentication, "_JWT_SECRET", "local-permission-test-signing-key"
+    )
+    tokens = {
+        person.first_name: authentication._generate_token(person.onyen, person.pid)
+        for person in session.scalars(select(UserEntity))
+    }
+    engine = session.get_bind()
+
+    def database():
+        with Session(engine) as db:
+            yield db
+
+    monkeypatch.setitem(app.dependency_overrides, db_session, database)
+    # Exercise the production router without starting the background expiry worker.
+    with closing(TestClient(app)) as client:
+
+        def request(actor, method, path, **kwargs):
+            headers = {"Authorization": f"Bearer {tokens[actor]}"} if actor else {}
+            return client.request(method, f"/api/{path}", headers=headers, **kwargs)
+
+        yield request
+
+
+def test_all_hiring_routes_authenticate_before_serving_private_data(request_as):
+    # Include future methods on these routers; eligible sections is a public catalog.
+    for path, methods in app.openapi()["paths"].items():
+        if not path.startswith(
+            ("/api/hiring/", "/api/applications/ta", "/api/profile")
+        ):
+            continue
+        resource = re.sub(r"\{[^}]+\}", "1", path.removeprefix("/api/"))
+        for method in methods:
+            response = request_as(None, method, resource)
+            expected = 200 if resource == "applications/ta/eligible-sections" else 401
+            assert response.status_code == expected, (method, path, response.text)
+
+
+def test_staff_reads_exports_and_course_grants(request_as, session):
+    # Course grants can come from roles as well as directly from the user.
+    session.add(
+        RoleEntity(
+            name="211 roster readers",
+            users=[session.get(UserEntity, 8)],
+            permissions=[
+                PermissionEntity(
+                    action="hiring.get_assignments", resource="course_site/1"
+                )
+            ],
+        )
+    )
+    session.add(
+        PermissionEntity(user_id=9, action="hiring.rank", resource="course_site/1")
+    )
+    session.add(
+        PermissionEntity(
+            user_id=31, action="hiring.get_status", resource="course_site/1"
+        )
+    )
+    session.commit()
+    participants = {
+        "Cece",
+        "Tatyana",
+        "Reese",
+        "Ina",
+        "Cole",
+        "Maya",
+        "Sam",
+        "Blair",
+        "Quinn",
+    }
+    leads, staff_summary = {"Cece"}, {"Tatyana", "Reese"}
+    for path, allowed in [
+        ("admin/27S", leads),
+        ("admin/course/1", leads),
+        ("admin/student/710000007/identity", leads),
+        ("admin/27S/student/7/assignments", leads),
+        ("admin/27S/csv", leads),
+        ("admin/27S/comp-227-matches/csv", leads),
+        ("level", leads),
+        ("hr/27S/i9-date-defaults", {"Tatyana"}),
+        ("hr/changes?term_id=27S", {"Cece", "Tatyana"}),
+        ("summary/27S?scope=paid", staff_summary),
+        ("summary/27S/csv?scope=paid", staff_summary),
+        ("hr/appointment-filters/27S", staff_summary),
+        ("1", {"Cece", "Ina", "Cole", "Blair", "Quinn"}),
+        ("1/csv", {"Cece", "Ina", "Cole", "Blair", "Quinn"}),
+        ("2/csv", {"Cece", "Ina"}),
+        ("assignments/1", {"Cece", "Ina", "Cole", "Sam"}),
+        ("assignments/1/csv", {"Cece", "Ina", "Cole", "Sam"}),
+        ("course/1/navigation", {"Cece", "Ina", "Cole", "Sam", "Blair", "Quinn"}),
+        ("course/2/navigation", {"Cece", "Ina"}),
+        ("assignments/2/csv", {"Cece", "Ina"}),
+        ("summary/unknown/csv", {"Reese"}),
+        ("conflict_check/1", set()),
+        ("summary/27S/phd_applicants", set()),
+    ]:
+        for actor in sorted(participants):
+            response = request_as(actor, "GET", "hiring/" + path)
+            assert response.status_code == (200 if actor in allowed else 403), (
+                actor,
+                path,
+                response.text,
+            )
+            if actor not in allowed:
+                assert response.headers.get("X-CSXL-Permission-Denied") == "true"
+    assert not request_as("Sam", "GET", "hiring/course/1/navigation").json()[
+        "can_view_preferences"
+    ]
+    assert (
+        request_as("Blair", "GET", "hiring/course/1/navigation").json()["roster"]
+        is None
+    )
+    assert not request_as("Quinn", "GET", "hiring/1").json()["can_rank"]
+    assert request_as("Blair", "GET", "hiring/1").json()["can_rank"]
+
+
+def test_application_edits_use_persisted_owner_and_scoped_grants(request_as, session):
+    path = "applications/ta"
+    application = request_as("Reese", "GET", path + "/user/27S").json()
+    resource = f"applications/{application['id']}"
+    update = {**application, "user_id": 7, "advisor": "Updated advisor"}
+    response = request_as("Maya", "PUT", path, json=update)
+    assert response.status_code == 403
+    assert request_as("Reese", "GET", path + "/user/27S").json() == application
+    session.add_all(
+        [
+            PermissionEntity(
+                user_id=7, action="applications.create", resource=resource
+            ),
+            PermissionEntity(
+                user_id=7, action="applications.update", resource=resource
+            ),
+        ]
+    )
+    session.commit()
+    assert request_as("Maya", "POST", path, json=application).status_code == 403
+    response = request_as("Maya", "PUT", path, json=update)
+    assert (
+        response.status_code == 200
+        and response.json()["user_id"] == application["user_id"]
+    )
+    assert request_as("Reese", "PUT", path, json=application).status_code == 200
+
+
+def test_hiring_writes_require_the_grant_for_that_operation(request_as, session):
+    command = {"command_key": str(uuid4()), "revision": 1}
+    level = request_as("Cece", "GET", "hiring/level").json()[0]
+    preferences = request_as("Cole", "GET", "hiring/1").json()
+    review = preferences["not_processed"][0]["id"]
+    assignment = {
+        "id": 1,
+        "user_id": 7,
+        "term_id": "26F",
+        "course_site_id": 20,
+        "level": level,
+        "status": "Final",
+        "notes": "",
+        "epar": "",
+        "position_number": "",
+        "i9": False,
+        "created": DEADLINE,
+        "modified": DEADLINE,
+    }
+    for actor in ("Maya", "Reese", "Tatyana", "Cole"):
+        for method, path, body in [
+            ("PUT", "admin/27S/settings", {"default_deadline": DEADLINE}),
+            ("PUT", "admin/26F/finalize_commits", None),
+            ("PATCH", "assignment/1/draft", {**command, "level_id": level["id"]}),
+            ("DELETE", "assignment/1", None),
+            ("POST", "assignment", assignment),
+            ("PUT", "assignment", assignment),
+            ("POST", "level", level),
+            ("PUT", "level", level),
+        ]:
+            response = request_as(actor, method, "hiring/" + path, json=body)
+            assert response.status_code == 403, (actor, method, path, response.text)
+    for actor in ("Maya", "Reese", "Cece", "Tatyana"):
+        assert request_as(actor, "PUT", "hiring/1", json=preferences).status_code == 403
+        assert (
+            request_as(
+                actor,
+                "PATCH",
+                f"hiring/1/reviews/{review}/level",
+                json={"desired_level_id": None},
+            ).status_code
+            == 403
+        )
+    for actor in ("Maya", "Reese", "Cece", "Cole"):
+        response = request_as(
+            actor,
+            "POST",
+            "hiring/hr/changes/1/actions",
+            json={**command, "action": "Claim"},
+        )
+        assert response.status_code == 403
+    assert request_as("Cole", "PUT", "hiring/1", json=preferences).status_code == 200
+    for term in ("27S", "26F"):
+        assert (
+            request_as(
+                "Maya", "GET", f"hiring/hr/appointment-filters/{term}"
+            ).status_code
+            == 403
+        )
+    session.add_all(
+        [
+            PermissionEntity(
+                user_id=2,
+                action="hiring.create_missing_course_sites_for_term",
+                resource="course_sites/term:27S",
+            ),
+            PermissionEntity(
+                user_id=2,
+                action="hiring.get_phd_applicants",
+                resource="course_sites/term:27S",
+            ),
+        ]
+    )
+    session.commit()
+    for term, expected in [("27S", 200), ("26F", 403)]:
+        assert (
+            request_as(
+                "Montek", "POST", f"hiring/create_sites?term_id={term}"
+            ).status_code
+            == expected
+        )
+        assert (
+            request_as(
+                "Montek", "GET", f"hiring/summary/{term}/phd_applicants"
+            ).status_code
+            == expected
+        )
+
+
+def test_offer_ownership_staff_writes_and_payroll_visibility(request_as, session):
+    def create_draft(actor, student):
+        return request_as(
+            actor,
+            "POST",
+            "hiring/assignment",
+            json={
+                "command_key": str(uuid4()),
+                "term_id": "27S",
+                "course_site_id": 1,
+                "user_id": student,
+                "level_id": 1,
+            },
+        )
+
+    for actor in ("Maya", "Ina", "Tatyana", "Reese"):
+        assert create_draft(actor, 7).status_code == 403
+    draft = create_draft("Cece", 7).json()
+    assignment = f"hiring/assignment/{draft['id']}"
+    command = {"command_key": str(uuid4()), "revision": draft["revision"]}
+    for actor in ("Tatyana", "Reese", "Ina", "Maya"):
+        assert request_as(actor, "GET", assignment + "/history").status_code == 403
+        assert (
+            request_as(
+                actor,
+                "POST",
+                assignment + "/actions",
+                json={**command, "action": "Send", "deadline": DEADLINE},
+            ).status_code
+            == 403
+        )
+    sent = request_as(
+        "Cece",
+        "POST",
+        assignment + "/actions",
+        json={**command, "action": "Send", "deadline": DEADLINE},
+    )
+    assert sent.status_code == 200, sent.text
+    offer = request_as("Maya", "GET", "hiring/offers/mine").json()[0]
+    for path in ("user/maya", "user?q=Maya"):
+        directory = request_as("Sam", "GET", path)
+        assert (
+            directory.status_code == 200 and "pending_ta_offers" not in directory.text
+        )
+    catalog = request_as(None, "GET", "academics/term/27S")
+    assert catalog.status_code == 200 and catalog.json()["hiring_deadline"]
+    assert "Maya" not in catalog.text and "pending_ta_offers" not in catalog.text
+    assert request_as("Tatyana", "GET", "hiring/summary/27S").json()["items"] == []
+    assert [
+        notice["id"]
+        for notice in request_as("Maya", "GET", "profile").json()["pending_ta_offers"]
+    ] == [draft["id"]]
+    command = {"command_key": str(uuid4()), "revision": offer["revision"]}
+    invite = {**command, "offer_id": offer["offer_id"], "action": "Initiate I-9"}
+    assert (
+        request_as("Tatyana", "POST", assignment + "/actions", json=invite).status_code
+        == 404
+    )
+    assert (
+        request_as(
+            "Tatyana",
+            "PATCH",
+            assignment + "/onboarding",
+            json={**command, "notes": "Unaccepted"},
+        ).status_code
+        == 404
+    )
+    decision = f"hiring/offers/{offer['offer_id']}/decision"
+    session.add(PermissionEntity(user_id=2, action="*", resource="*"))
+    session.commit()
+    for actor in ("Cece", "Tatyana", "Reese", "Ina", "Sam", "Montek"):
+        assert request_as(actor, "GET", "hiring/offers/mine").json() == []
+        assert request_as(actor, "GET", "profile").json()["pending_ta_offers"] == []
+        assert (
+            request_as(
+                actor, "PUT", decision, json={**command, "decision": "Accept"}
+            ).status_code
+            == 404
+        )
+    accepted = request_as(
+        "Maya", "PUT", decision, json={**command, "decision": "Accept"}
+    )
+    assert accepted.status_code == 200, accepted.text
+    for path in ("hiring/summary/27S", "hiring/summary/27S?scope=paid"):
+        summary = request_as("Reese", "GET", path).json()["items"][0]
+        assert not summary["actions"] and not summary["receipts"]
+        assert set(summary).isdisjoint({"i9_stage", "first_work_on", "section2_due_on"})
+    payroll = {
+        "command_key": str(uuid4()),
+        "revision": accepted.json()["revision"],
+        "position_number": "TEST-POS",
+        "epar": "TEST-EPAR",
+        "notes": "Private payroll memo",
+    }
+    for actor in ("Cece", "Reese", "Ina", "Maya"):
+        assert (
+            request_as(
+                actor, "PATCH", assignment + "/onboarding", json=payroll
+            ).status_code
+            == 403
+        )
+        assert (
+            request_as(
+                actor, "POST", "hiring/hr/27S/payroll-edits", json=[]
+            ).status_code
+            == 403
+        )
+        assert (
+            request_as(actor, "POST", "hiring/hr/27S/invitations", json=[]).status_code
+            == 403
+        )
+    assert (
+        request_as(
+            "Tatyana", "PATCH", assignment + "/onboarding", json=payroll
+        ).status_code
+        == 200
+    )
+    for actor in ("Maya", "Reese", "Sam"):
+        assert request_as(actor, "GET", assignment + "/history").status_code == 403
+    for actor in ("Ina", "Cole", "Cece", "Tatyana"):
+        history = request_as(actor, "GET", assignment + "/history")
+        assert history.status_code == 200
+        assert ("Private payroll memo" in history.text) == (actor == "Tatyana")
+    for actor, path in [
+        ("Ina", "hiring/assignments/1"),
+        ("Cole", assignment + "/history"),
+        ("Maya", "hiring/offers/mine"),
+    ]:
+        response = request_as(actor, "GET", path)
+        assert response.status_code == 200
+        assert all(
+            value not in response.text
+            for value in ("TEST-POS", "TEST-EPAR", "Private payroll memo")
+        )
+    # A separately delegated conflict checker sees matching information only.
+    session.add(
+        PermissionEntity(user_id=9, action="hiring.conflict_check", resource="*")
+    )
+    session.commit()
+    application = request_as(
+        "Maya",
+        "POST",
+        "applications/ta",
+        json={
+            "term_id": "27S",
+            "user_id": 7,
+            "type": "new_uta",
+            "preferred_sections": [],
+        },
+    )
+    assert application.status_code == 200
+    check = request_as(
+        "Blair", "GET", f"hiring/conflict_check/{application.json()['id']}"
+    )
+    assert check.status_code == 200
+    assert set(check.json()["assignments"][0]) == {
+        "id",
+        "course",
+        "course_site_id",
+        "instructors",
+        "level",
+        "status",
+    }
+
+
+def test_legacy_instructor_export_matches_released_roster(request_as, session):
+    response = request_as("Ina", "GET", "hiring/assignments/20")
+    assert response.status_code == 200
+    row = response.json()["items"][0]
+    assert row["i9"] and set(row).isdisjoint({"notes", "epar", "position_number"})
+
+    def exported():
+        response = request_as("Ina", "GET", "hiring/assignments/20/csv")
+        assert response.status_code == 200
+        return list(csv.DictReader(response.text.splitlines()))
+
+    assert [entry["first_name"] for entry in exported()] == ["Maya"]
+    session.get(
+        HiringAssignmentEntity, row["id"]
+    ).status = HiringAssignmentStatus.COMMIT
+    session.commit()
+    assert request_as("Ina", "GET", "hiring/assignments/20").json()["items"] == []
+    assert exported() == []

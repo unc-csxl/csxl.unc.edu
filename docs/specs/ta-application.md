@@ -112,6 +112,6 @@ All of these API routes call on **backend service functions** to perform these o
 
 | Action                  | Resource              | Description                                                       |
 | ----------------------- | --------------------- | ----------------------------------------------------------------- |
-| `"applications.create"` | `"applications/{id}"` | Gives the user permission to create applications in the database. |
+| `"applications.create"` | `"applications/*"` | Create an application on another user's behalf. Students can create their own applications. |
 
 <!-- ## Future Considerations<a name='FutureConsiderations'></a> -->
