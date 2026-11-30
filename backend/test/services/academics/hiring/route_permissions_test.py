@@ -162,6 +162,7 @@ def test_staff_reads_exports_and_course_grants(
     leads, staff_summary = {"Cece"}, {"Tatyana", "Reese"}
     for path, allowed in [
         ("admin/27S", leads),
+        ("admin/27S/release-drafts", leads),
         ("admin/course/1", leads),
         ("admin/student/710000007/identity", leads),
         ("admin/27S/student/7/assignments", leads),
@@ -440,16 +441,12 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(
             ).status_code
             == 403
         )
-        assert (
-            request_as(
-                actor, "POST", "hiring/hr/27S/payroll-edits", json=[]
-            ).status_code
-            == 403
-        )
-        assert (
-            request_as(actor, "POST", "hiring/hr/27S/invitations", json=[]).status_code
-            == 403
-        )
+        for batch in ("payroll-edits", "invitations", "existing-i9-confirmations"):
+            denied = request_as(actor, "POST", "hiring/hr/27S/" + batch, json=[])
+            assert (
+                denied.status_code == 403
+                and denied.headers.get("X-CSXL-Permission-Denied") == "true"
+            )
     assert (
         request_as(
             "Tatyana", "PATCH", assignment + "/onboarding", json=payroll
@@ -488,6 +485,30 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(
             value not in response.text
             for value in ("TEST-POS", "TEST-EPAR", "Private payroll memo")
         )
+    hr_queue = request_as("Tatyana", "GET", "hiring/summary/27S").json()["items"][0]
+    existing_path = "hiring/hr/27S/existing-i9-confirmations"
+    item = {
+        "id": draft["id"],
+        "revision": hr_queue["revision"],
+        "offer_id": hr_queue["offer_id"],
+        "command_key": str(uuid4()),
+    }
+    assert request_as("Tatyana", "POST", existing_path, json=[item]).status_code == 422
+    asserted = [{**item, "confirmed": True}]
+    result = request_as("Tatyana", "POST", existing_path, json=asserted)
+    assert result.status_code == 200 and result.json()[0]["affected_ids"] == [
+        draft["id"]
+    ]
+    assert (
+        request_as("Tatyana", "POST", existing_path, json=asserted).json()
+        == result.json()
+    )
+    assert (
+        request_as("Tatyana", "GET", "hiring/summary/27S").json()["items"][0][
+            "i9_stage"
+        ]
+        == "Existing I-9 confirmed"
+    )
     # A separately delegated conflict checker sees matching information only.
     session.add(
         PermissionEntity(user_id=9, action="hiring.conflict_check", resource="*")
@@ -517,6 +538,52 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(
         "level",
         "status",
     }
+
+
+def test_bulk_release_requires_hiring_administration_and_opens_a_student_offer(
+    request_as: RequestAs,
+) -> None:
+    draft = request_as(
+        "Cece",
+        "POST",
+        "hiring/assignment",
+        json={
+            "command_key": str(uuid4()),
+            "term_id": "27S",
+            "course_site_id": 1,
+            "user_id": 7,
+            "level_id": 1,
+        },
+    )
+    assert draft.status_code == 200
+    path = "hiring/admin/27S/release-drafts"
+    preview = request_as("Cece", "GET", path).json()
+    assert preview["count"] == 1
+    cmd = {
+        "command_key": str(uuid4()),
+        "draft_signature": preview["draft_signature"],
+        "deadline": DEADLINE,
+    }
+    for actor in ("Tatyana", "Reese", "Ina", "Maya"):
+        response = request_as(actor, "POST", path, json=cmd)
+        assert (
+            response.status_code == 403
+            and response.headers["X-CSXL-Permission-Denied"] == "true"
+        )
+    assert (
+        request_as("Cece", "GET", "hiring/admin/26F/release-drafts").status_code == 409
+    )
+    assert (
+        request_as(
+            "Cece", "POST", "hiring/admin/26F/release-drafts", json=cmd
+        ).status_code
+        == 409
+    )
+    result = request_as("Cece", "POST", path, json=cmd)
+    assert result.status_code == 200 and result.json() == {"released_count": 1}
+    assert request_as("Cece", "POST", path, json=cmd).json() == result.json()
+    student = request_as("Maya", "GET", "hiring/offers/mine").json()[0]
+    assert student["id"] == draft.json()["id"] and student["status"] == "Offer Open"
 
 
 def test_legacy_instructor_export_matches_released_roster(

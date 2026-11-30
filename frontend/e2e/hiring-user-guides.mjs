@@ -238,6 +238,23 @@ const coordinator = {
       ...group(
         'COMP 227 credit',
         page(
+          'Release all drafts for a term',
+          [
+            'In Hiring, select the semester and choose **Actions → Release all Drafts to Open**. Check the term and the number of draft assignments across its courses.',
+            'Review or enter the shared **Respond through (Eastern)** deadline. Choose **Release offers** to open the offers immediately, then contact the students. Cancel returns to Hiring with the drafts still private.'
+          ],
+          shot(
+            39,
+            'Open the term-wide release action',
+            'Choose the release action for the selected term.'
+          ),
+          shot(
+            39,
+            'Confirm the term and response deadline',
+            'Review the count and deadline before releasing the offers.'
+          )
+        ),
+        page(
           'Create an appointment for COMP 227 credit',
           [
             'Check the application and instructor preference for course credit. In the teaching course, select the student and the appropriate **via COMP 227** hiring level. Check the level before saving the draft.',
@@ -840,6 +857,23 @@ const payroll = {
             35,
             'Review a hire with a missing ePAR',
             'The red ePAR warning identifies the outstanding identifier.'
+          )
+        ),
+        page(
+          'Confirm existing I-9 records in bulk',
+          [
+            'Select the paid appointments and choose **Confirm existing I-9**. Check the names and PIDs of the returning students against their current UNC records, including continuity of employment and any applicable reverification.',
+            'Review how many appointments are covered, including those outside the current filters. Students whose I-9 is already in progress or verified are skipped. Confirm, then check for **Existing I-9 confirmed**. Use **Hired** separately when each appointment is ready.'
+          ],
+          shot(
+            38,
+            'Select the returning students’ appointments',
+            'The bulk actions appear above the selected course rows.'
+          ),
+          shot(
+            38,
+            'Review the existing I-9 records in bulk',
+            'The preview identifies the students, covered appointments and skipped selections.'
           )
         ),
         page(

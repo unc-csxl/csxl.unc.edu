@@ -2363,6 +2363,197 @@ story(
   }
 );
 
+story(
+  '38-bulk-existing-i9',
+  'Confirm existing I-9 records for several returning students',
+  async (r, browser) => {
+    const lead = await actor(browser, 'Cece', adminPath);
+    const maya = await actor(browser, 'Maya', offersPath);
+    const blair = await actor(browser, 'Blair', offersPath);
+    const quinn = await actor(browser, 'Quinn', offersPath);
+    const jobs = [];
+    for (const [student, name, number] of [
+      [maya, 'Maya', '211'],
+      [maya, 'Maya', '210'],
+      [blair, 'Blair', '211'],
+      [quinn, 'Quinn', '211']
+    ]) {
+      const id = await issued(lead, number, name, halfUTA);
+      await student.reload();
+      await action(student, id, 'Accept');
+      jobs.push(id);
+    }
+    const [maya211, maya210, blair211, quinn211] = jobs;
+    const hr = await actor(browser, 'Tatyana', hrPath);
+    await action(hr, quinn211, 'Initiate I-9');
+    const filters = await appointmentFilters(hr);
+    await filters
+      .getByLabel('Course', { exact: true })
+      .selectOption('COMP 211');
+    await button(filters, 'Apply filters').click();
+    const table = hr.getByRole('table', { name: 'HR appointment queue' });
+    const selectPage = table.getByRole('checkbox', {
+      name: 'Select appointments on this page'
+    });
+    await hr.getByRole('status').filter({ hasText: '3 of 4' }).waitFor();
+    await selectPage.check();
+    const confirmSelection = button(hr, 'Confirm existing I-9');
+    await r.capture(
+      hr,
+      'Tatyana · HR',
+      'Select the returning students’ appointments',
+      'Tatyana selects the three COMP 211 rows. Maya and Blair need review. Quinn already has an invitation. Tatyana chooses Confirm existing I-9.',
+      confirmSelection
+    );
+    await confirmSelection.click();
+    const preview = hr.getByRole('dialog', { name: 'Confirm existing I-9' });
+    assert.match(
+      (await preview.innerText()).replace(/\s+/g, ' '),
+      /for 2 students.*3 covered paid appointments/
+    );
+    await preview.getByText(/1 student will be skipped/).waitFor();
+    const students = preview.getByRole('list', { name: 'Students to confirm' });
+    assert.equal(await students.getByRole('listitem').count(), 2);
+    for (const name of ['Maya', 'Blair']) {
+      await students.getByText(names[name] + ' · PID ' + pid(name)).waitFor();
+    }
+    await button(preview, 'Cancel').click();
+    await button(
+      placement(hr, maya211),
+      'I-9 actions for Maya Student · Needs review'
+    ).waitFor();
+    await confirmSelection.click();
+    const confirmation = preview.getByRole('checkbox');
+    const submit = button(preview, 'Confirm existing I-9');
+    assert.ok(await confirmation.isChecked());
+    await confirmation.uncheck();
+    assert.ok(await submit.isDisabled());
+    await confirmation.check();
+    await r.capture(
+      hr,
+      'Tatyana · HR',
+      'Review the existing I-9 records in bulk',
+      'After verifying Maya’s and Blair’s records in UNC’s I-9 system, Tatyana checks their names and PIDs. Three paid appointments are covered, including Maya’s other course. Quinn will be skipped.',
+      preview
+    );
+    await submit.click();
+    await hr
+      .getByText('Confirmed existing I-9 records for 2 students.')
+      .waitFor();
+    await button(hr, 'Remove COMP 211 filter').click();
+    for (const id of [maya211, maya210, blair211]) {
+      const row = await state(hr, id, 'Student Accepted');
+      await row.getByText('Existing I-9 confirmed', { exact: true }).waitFor();
+    }
+    await button(
+      placement(hr, quinn211),
+      'I-9 actions for Quinn Student · Invitation sent'
+    ).waitFor();
+    await r.capture(
+      hr,
+      'Tatyana · HR',
+      'Verify the students’ covered appointments',
+      'After clearing the course filter, Tatyana sees Existing I-9 confirmed on all three covered appointments. Quinn is still awaiting Section 1. HR can complete hiring separately for each verified appointment.',
+      table
+    );
+    await selectPage.check();
+    await confirmSelection.click();
+    assert.ok(await submit.isDisabled());
+    await preview.getByText(/3 students will be skipped/).waitFor();
+    await button(preview, 'Cancel').click();
+  }
+);
+
+story(
+  '39-release-term-drafts',
+  'Release all draft assignments for the selected term',
+  async (r, browser) => {
+    const lead = await actor(browser, 'Cece', adminPath);
+    const maya = await draft(lead, '211', 'Maya', paidUTA);
+    const blair = await draft(lead, '210', 'Blair', halfUTA);
+    const mayaPage = await actor(browser, 'Maya', offersPath);
+    const blairPage = await actor(browser, 'Blair', offersPath);
+    assert.equal((await api(mayaPage, 'offers/mine')).data.length, 0);
+    await button(lead, 'Actions').click();
+    const menu = lead.getByRole('menuitem', {
+      name: 'Release all Drafts to Open'
+    });
+    await menu.hover();
+    await r.capture(
+      lead,
+      'Cece · hiring coordinator',
+      'Open the term-wide release action',
+      'With Spring 2027 selected, Cece opens Actions and chooses Release all Drafts to Open. This applies across courses in the selected term.',
+      menu
+    );
+    await menu.click();
+    const dialog = lead.getByRole('dialog', {
+      name: 'Release all Drafts to Open'
+    });
+    await dialog.getByText('2 draft assignments', { exact: true }).waitFor();
+    await dialog.getByText('Spring 2027', { exact: true }).waitFor();
+    await button(dialog, 'Cancel').click();
+    await state(lead, blair, 'Draft');
+    assert.equal((await api(blairPage, 'offers/mine')).data.length, 0);
+    await button(lead, 'Actions').click();
+    await menu.click();
+    const deadline = dialog.getByLabel('Respond through (Eastern)');
+    assert.ok(await deadline.inputValue());
+    const courseDrafts = (await api(lead, 'admin/course/1')).data
+      .workflow_assignments;
+    const current = courseDrafts.find((row) => row.id === maya);
+    const edit = await api(lead, 'assignment/' + maya + '/draft', 'PATCH', {
+      command_key: randomUUID(),
+      revision: current.revision,
+      level_id: current.terms.level_id
+    });
+    assert.equal(edit.code, 200);
+    await button(dialog, 'Release offers').click();
+    await dialog
+      .getByRole('alert')
+      .filter({ hasText: /draft assignments changed/ })
+      .waitFor();
+    assert.equal((await api(mayaPage, 'offers/mine')).data.length, 0);
+    await deadline.fill('2026-12-18T23:59');
+    await r.capture(
+      lead,
+      'Cece · hiring coordinator',
+      'Confirm the term and response deadline',
+      'Cece reviews two draft assignments in Spring 2027, sets a shared Eastern deadline, and chooses Release offers. Each student will be able to accept or decline their offer.',
+      dialog
+    );
+    await button(dialog, 'Release offers').click();
+    await lead.getByText('Released 2 offers for Spring 2027.').waitFor();
+    await state(lead, blair, 'Offer Open');
+    await r.capture(
+      lead,
+      'Cece · hiring coordinator',
+      'Verify the release in the open course',
+      'Blair’s appointment in the expanded COMP 210 pane now shows Offer Open. Maya’s COMP 211 offer opened in the same release.',
+      placement(lead, blair)
+    );
+    for (const [page, id] of [
+      [mayaPage, maya],
+      [blairPage, blair]
+    ]) {
+      await page.reload();
+      await state(page, id, 'Offer Open');
+      const offer = await ownOffer(page, id);
+      assert.equal(
+        Date.parse(offer.deadline),
+        Date.parse('2026-12-19T05:00:00Z')
+      );
+    }
+    await button(lead, 'Actions').click();
+    await menu.click();
+    await dialog
+      .getByText('There are no draft assignments to release for Spring 2027.')
+      .waitFor();
+    assert.equal(await button(dialog, 'Release offers').count(), 0);
+    await button(dialog, 'Cancel').click();
+  }
+);
+
 test('Hiring remembers the selected term and opens its deadline editor', async () => {
   await resetFixture();
   const page = await actor(browser, 'Cece', adminPath + '&view=staff');
@@ -2382,6 +2573,12 @@ test('Hiring remembers the selected term and opens its deadline editor', async (
     const editTerm = page.getByRole('menuitem', {
       name: 'Edit Term Deadlines'
     });
+    assert.equal(
+      await page
+        .getByRole('menuitem', { name: 'Release all Drafts to Open' })
+        .count(),
+      0
+    );
     assert.equal(
       await editTerm.getAttribute('href'),
       '/academics/term/edit/26F?from=hiring'

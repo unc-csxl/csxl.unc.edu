@@ -21,7 +21,12 @@
               <mat-icon>update</mat-icon>
               <span>Update Enrollments</span>
             </button>
-            @if (!selectedTerm().hiring_offers_enabled) {
+            @if (selectedTerm().hiring_offers_enabled) {
+              <button mat-menu-item (click)="releaseDrafts()">
+                <mat-icon>send</mat-icon>
+                <span>Release all Drafts to Open</span>
+              </button>
+            } @else {
               <button mat-menu-item (click)="moveAllCommitsToFinal()">
                 <mat-icon>done_all</mat-icon>
                 <span>Move all commits to final</span>

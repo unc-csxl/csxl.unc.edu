@@ -133,6 +133,21 @@ class CycleSettings(BaseModel):
     default_deadline: AwareDatetime | None
 
 
+class DraftReleasePreview(BaseModel):
+    count: int
+    draft_signature: str
+    default_deadline: AwareDatetime | None
+
+
+class ReleaseDrafts(Command):
+    draft_signature: str = Field(pattern=r"^[0-9a-f]{64}$")
+    deadline: AwareDatetime
+
+
+class ReleasedDrafts(BaseModel):
+    released_count: int
+
+
 class I9DateDefaults(BaseModel):
     first_work_on: date | None
     section2_due_on: date | None
@@ -152,6 +167,16 @@ class PayrollEdit(VersionedCommand):
     epar: str = Field(default="", max_length=128)
 
 
-class Invitation(VersionedCommand):
+class I9Appointment(VersionedCommand):
     id: int
     offer_id: int
+
+
+class Invitation(I9Appointment):
+    """An invitation already sent through UNC's I-9 system."""
+
+
+class ExistingI9Confirmation(I9Appointment):
+    """HR's confirmation that the existing UNC I-9 covers this employment."""
+
+    confirmed: bool

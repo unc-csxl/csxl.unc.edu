@@ -19,6 +19,7 @@ import {
   effect,
   inject,
   signal,
+  viewChild,
   WritableSignal
 } from '@angular/core';
 import {
@@ -35,6 +36,9 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Term } from 'src/app/academics/academics.models';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatDialog } from '@angular/material/dialog';
+import { ReleaseDraftsDialog } from '../dialogs/release-drafts-dialog/release-drafts.dialog';
+import { WorkspaceComponent } from '../offers/workspace.component';
 import { PermissionService } from 'src/app/permission.service';
 
 enum HiringAdminTableSortMethod {
@@ -72,6 +76,8 @@ export class HiringAdminComponent {
   };
 
   private permissions = inject(PermissionService);
+  private dialog = inject(MatDialog);
+  private courseWorkspace = viewChild(WorkspaceComponent);
   protected canManageHiring = computed(() =>
     this.permissions.checkSignal('hiring.admin', '*')
   );
@@ -174,6 +180,29 @@ export class HiringAdminComponent {
 
   reloadData(): void {
     this.queueRefresh.update((value) => value + 1);
+  }
+
+  releaseDrafts(): void {
+    const term = this.selectedTerm();
+    this.dialog
+      .open<ReleaseDraftsDialog, Term, number>(ReleaseDraftsDialog, {
+        data: term,
+        width: '480px',
+        autoFocus: 'first-heading'
+      })
+      .afterClosed()
+      .subscribe((count) => {
+        if (count === undefined) return;
+        if (this.selectedTermId() === term.id) {
+          this.reloadData();
+          void this.courseWorkspace()?.load();
+        }
+        this.snackBar.open(
+          `Released ${count} ${count === 1 ? 'offer' : 'offers'} for ${term.name}.`,
+          '',
+          { duration: 5000 }
+        );
+      });
   }
 
   /** Upload enrollment totals and refresh data */

@@ -28,6 +28,7 @@ import {
 } from './offer-workflow.service';
 
 type PayrollField = 'position_number' | 'epar';
+type BatchI9Action = 'Initiate I-9' | 'Confirm existing I-9';
 export interface PayrollDraft {
   revision: number;
   command_key: string;
@@ -108,10 +109,12 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
   notice = '';
   drafts = new Map<number, PayrollDraft>();
   selected = new Map<number, Placement>();
-  invitations: Placement[] = [];
+  batchAction: BatchI9Action = 'Initiate I-9';
+  batchStudents: Placement[] = [];
+  confirmedExisting = false;
   skipped = 0;
   covered = 0;
-  private invitationKeys = new Map<number, string>();
+  private batchKeys = new Map<string, string>();
 
   ngOnChanges() {
     clearTimeout(this.timer);
@@ -124,7 +127,9 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
     this.notice = '';
     this.drafts.clear();
     this.selected.clear();
-    this.invitationKeys.clear();
+    this.batchKeys.clear();
+    this.batchStudents = [];
+    this.preview?.nativeElement.close();
     const term = this.termId;
     this.facets = { courses: [], instructors: [] };
     void this.api
@@ -331,56 +336,77 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
       this.busy = false;
     }
   }
-  prepareInvitations() {
-    const students = new Map(
-      [...this.selected.values()].map((r) => [r.user_id, r])
-    );
-    this.invitations = [...students.values()].filter((r) =>
-      r.actions.includes('Initiate I-9')
-    );
-    this.skipped = students.size - this.invitations.length;
-    this.covered = this.invitations.reduce(
+  prepareI9(action: BatchI9Action): void {
+    const eligible = new Map<number, Placement>();
+    for (const row of this.selected.values()) {
+      if (row.actions.includes(action) && !eligible.has(row.user_id))
+        eligible.set(row.user_id, row);
+    }
+    this.batchAction = action;
+    this.confirmedExisting = action === 'Confirm existing I-9';
+    this.batchStudents = [...eligible.values()];
+    this.skipped = this.selectedStudents - eligible.size;
+    this.covered = this.batchStudents.reduce(
       (n, r) => n + (r.covered_count ?? 1),
       0
     );
+    this.error = '';
     this.preview.nativeElement.showModal();
   }
-  async recordInvitations() {
-    if (this.busy || !this.invitations.length) return;
+  async submitI9(): Promise<void> {
+    const existing = this.batchAction === 'Confirm existing I-9';
+    if (
+      this.busy ||
+      !this.batchStudents.length ||
+      (existing && !this.confirmedExisting)
+    )
+      return;
     this.busy = true;
     const term = this.termId;
-    const items = this.invitations.map((r) => {
-      const key = this.invitationKeys.get(r.id) ?? crypto.randomUUID();
-      this.invitationKeys.set(r.id, key);
+    const students = this.batchStudents;
+    const items = students.map((r) => {
+      const version = [this.batchAction, r.id, r.revision, r.offer_id].join(
+        '/'
+      );
+      const key = this.batchKeys.get(version) ?? crypto.randomUUID();
+      this.batchKeys.set(version, key);
       return {
         id: r.id,
         revision: r.revision,
         offer_id: r.offer_id,
-        command_key: key
+        command_key: key,
+        ...(existing ? { confirmed: this.confirmedExisting } : {})
       };
     });
     try {
       const results = await this.api.write<SaveResult[]>(
         'POST',
-        'hr/' + term + '/invitations',
+        'hr/' +
+          term +
+          (existing ? '/existing-i9-confirmations' : '/invitations'),
         items
       );
       if (term !== this.termId) return;
       const errors = results.filter((r) => r.error);
+      const count = items.length - errors.length;
       this.notice =
-        'Recorded invitations for ' +
-        (items.length - errors.length) +
-        (items.length - errors.length === 1 ? ' student.' : ' students.');
-      this.selected.clear();
-      this.invitationKeys.clear();
+        (existing
+          ? 'Confirmed existing I-9 records for '
+          : 'Recorded invitations for ') +
+        count +
+        (count === 1 ? ' student.' : ' students.');
+      const failed = new Set(errors.map((result) => result.id));
+      this.selected = new Map(
+        students.filter((row) => failed.has(row.id)).map((row) => [row.id, row])
+      );
+      this.batchKeys.clear();
       this.preview.nativeElement.close();
       await this.load();
-      if (errors.length)
+      if (errors.length && term === this.termId)
         this.error = errors
           .map(
             (e) =>
-              (this.invitations.find((r) => r.id === e.id)?.terms.student ??
-                e.id) +
+              (students.find((r) => r.id === e.id)?.terms.student ?? e.id) +
               ' — ' +
               e.error
           )

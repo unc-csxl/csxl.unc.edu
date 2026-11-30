@@ -40,6 +40,7 @@ from backend.models.academics.hiring.offer_workflow import (
     CaseAction,
     Decision,
     NewDraft,
+    ReleaseDrafts,
 )
 from backend.models.user import User
 from backend.models.academics.hiring import offer_responses as schema
@@ -132,6 +133,92 @@ def answer(
         user(flow, row.user_id),
         row.offers[-1].id,
         Decision(command_key=uuid4(), revision=row.revision, decision=decision),
+    )
+
+
+def test_release_drafts_is_term_scoped_versioned_and_replayable(
+    flow: OfferWorkflow,
+) -> None:
+    lead = user(flow, 1)
+    flow.db.add(HiringCycleEntity(term_id="26F", default_deadline=CUTOFF))
+    flow.db.commit()
+    other_term = create(flow, site=20, term="26F")
+    opened = issue(flow)
+    accepted = issue(flow, student=8)
+    answer(flow, accepted)
+    first = create(flow, site=2)
+    initial = flow.draft_release_preview(lead, "27S")
+    assert initial.count == 1 and initial.default_deadline == CUTOFF
+    cmd = ReleaseDrafts(
+        command_key=uuid4(), draft_signature=initial.draft_signature, deadline=CUTOFF
+    )
+    second = create(flow, site=3, level=3)
+    with pytest.raises(HTTPException, match="draft assignments changed"):
+        flow.release_drafts(lead, "27S", cmd)
+    current = flow.draft_release_preview(lead, "27S")
+    assert current.count == 2 and current.draft_signature != initial.draft_signature
+    cmd = ReleaseDrafts(
+        command_key=uuid4(), draft_signature=current.draft_signature, deadline=CUTOFF
+    )
+    with pytest.raises(HTTPException, match="future response deadline"):
+        flow.release_drafts(lead, "27S", cmd.model_copy(update={"deadline": START}))
+    assert flow.release_drafts(lead, "27S", cmd).released_count == 2
+    assert flow.draft_release_preview(lead, "27S").count == 0
+    later = create(flow, site=4)
+    assert flow.release_drafts(lead, "27S", cmd).released_count == 2
+    for id in (first, second):
+        row = flow.db.get_one(HiringAssignmentEntity, id)
+        assert row.status.value == "Offer Open" and row.offer_version == 1
+        assert row.offers[0].deadline == CUTOFF and row.offers[0].issued_by == lead.id
+        assert row.offers[0].terms["credit"] == (id == second)
+        event = flow.db.scalars(
+            select(HiringEventEntity).where(
+                HiringEventEntity.assignment_id == id,
+                HiringEventEntity.action == "Send",
+            )
+        ).one()
+        assert (
+            event.offer_id == row.offers[0].id
+            and event.details["terms"] == row.offers[0].terms
+        )
+    assert flow.db.get_one(HiringAssignmentEntity, opened).offer_version == 1
+    assert (
+        flow.db.get_one(HiringAssignmentEntity, accepted).status.value
+        == "Student Accepted"
+    )
+    for id in (other_term, later):
+        assert flow.db.get_one(HiringAssignmentEntity, id).status.value == "Draft"
+
+
+def test_incomplete_draft_prevents_the_entire_term_release(flow: OfferWorkflow) -> None:
+    from backend.entities.office_hours import CourseSiteEntity
+
+    lead = user(flow, 1)
+    first = create(flow)
+    site = CourseSiteEntity(id=90, term_id="27S", title="Course without an instructor")
+    flow.db.add(site)
+    flow.db.commit()
+    second = create(flow, site=site.id, student=8)
+    preview = flow.draft_release_preview(lead, "27S")
+    with pytest.raises(HTTPException, match="Course without an instructor"):
+        flow.release_drafts(
+            lead,
+            "27S",
+            ReleaseDrafts(
+                command_key=uuid4(),
+                draft_signature=preview.draft_signature,
+                deadline=CUTOFF,
+            ),
+        )
+    flow.db.commit()
+    for id in (first, second):
+        row = flow.db.get_one(HiringAssignmentEntity, id)
+        assert row.status.value == "Draft" and not row.offers
+    assert (
+        flow.db.scalar(
+            select(HiringEventEntity.id).where(HiringEventEntity.action == "Send")
+        )
+        is None
     )
 
 
@@ -1581,9 +1668,9 @@ def test_hr_queue_combines_filters_and_keeps_partial_saves_and_invitations_idemp
         command_key=uuid4(),
         offer_id=row["offer_id"],
     )
-    sent = bulk_updates("27S", [item], hr, flow, invite=True)
+    sent = bulk_updates("27S", [item], hr, flow)
     assert sent[0].get("affected_ids") == [first, peer]
-    assert bulk_updates("27S", [item], hr, flow, invite=True) == sent
+    assert bulk_updates("27S", [item], hr, flow) == sent
     assert read({"scope": "paid", "stage": "Invitation sent"})["length"] == 2
     from backend.services.exceptions import UserPermissionException
 
@@ -1593,6 +1680,58 @@ def test_hr_queue_combines_filters_and_keeps_partial_saves_and_invitations_idemp
         hr_appointments.appointment_page(
             flow, user(flow, 10), "27S", {"stage": "Invitation sent"}, 0, 25
         )
+
+
+def test_bulk_existing_i9_limits_coverage_to_eligible_paid_appointments(
+    flow: OfferWorkflow,
+) -> None:
+    from backend.api.academics.hiring_offers import bulk_existing_i9
+    from backend.models.academics.hiring.offer_workflow import ExistingI9Confirmation
+
+    hr = user(flow, 3)
+    first, peer, credit = issue(flow), issue(flow, site=2), issue(flow, site=3, level=3)
+    invited, unchecked, stale = (issue(flow, student=student) for student in (8, 9, 31))
+    opened = issue(flow, student=32)
+    for id in (first, peer, credit, invited, unchecked, stale):
+        answer(flow, id)
+    flow.act(hr, invited, command(flow, invited, "Initiate I-9"))
+
+    def entry(id: int, *, confirmed: bool = True) -> ExistingI9Confirmation:
+        row = flow.db.get_one(HiringAssignmentEntity, id)
+        return ExistingI9Confirmation(
+            id=id,
+            revision=row.revision,
+            offer_id=row.offers[-1].id,
+            command_key=uuid4(),
+            confirmed=confirmed,
+        )
+
+    stale_item = entry(stale)
+    flow.act(hr, stale, command(flow, stale, "Record HR start", occurred_at=START))
+    items = [
+        entry(first),
+        entry(credit),
+        entry(invited),
+        entry(unchecked, confirmed=False),
+        stale_item,
+        entry(opened),
+    ]
+    results = bulk_existing_i9("27S", items, hr, flow)
+    assert results[0].get("affected_ids") == [first, peer]
+    assert [r.get("code") for r in results[1:]] == [409, 409, 422, 409, 404]
+    assert bulk_existing_i9("27S", items, hr, flow) == results
+    assert (
+        flow.db.get_one(HiringAssignmentEntity, peer).i9_record_id
+        == flow.db.get_one(HiringAssignmentEntity, first).i9_record_id
+    )
+    assert flow.db.get_one(HiringAssignmentEntity, credit).i9_record_id is None
+    assert flow.db.get_one(HiringAssignmentEntity, unchecked).i9_record_id is None
+    invitation = flow.db.get_one(HiringAssignmentEntity, invited).i9_record
+    assert invitation is not None and invitation.stage == "Invitation sent"
+    late = issue(flow, site=4)
+    answer(flow, late)
+    inherited = flow.db.get_one(HiringAssignmentEntity, late).i9_record
+    assert inherited is not None and inherited.stage == "Existing I-9 confirmed"
 
 
 def test_hr_pagination_with_more_than_a_hundred_appointments(

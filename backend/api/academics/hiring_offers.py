@@ -26,9 +26,13 @@ from backend.models.academics.hiring.offer_workflow import (
     CaseAction,
     CycleSettings,
     Decision,
+    DraftReleasePreview,
     EditDraft,
+    ExistingI9Confirmation,
     Onboarding,
     PayrollEdit,
+    ReleaseDrafts,
+    ReleasedDrafts,
     Invitation,
     I9DateDefaults,
 )
@@ -190,6 +194,27 @@ def settings(
     return body
 
 
+@api.get("/admin/{term_id}/release-drafts")
+def draft_release_preview(
+    term_id: str,
+    subject: User = Depends(registered_user),
+    flow: OfferWorkflow = Depends(),
+) -> DraftReleasePreview:
+    """Preview the assignments and default deadline for a term-wide offer release."""
+    return flow.draft_release_preview(subject, term_id)
+
+
+@api.post("/admin/{term_id}/release-drafts")
+def release_drafts(
+    term_id: str,
+    body: ReleaseDrafts,
+    subject: User = Depends(registered_user),
+    flow: OfferWorkflow = Depends(),
+) -> ReleasedDrafts:
+    """Release all reviewed drafts in this term with one response deadline."""
+    return flow.release_drafts(subject, term_id, body)
+
+
 @api.patch("/assignment/{row_id}/draft")
 def edit(
     row_id: int,
@@ -236,10 +261,9 @@ def onboarding(
 
 def bulk_updates(
     term_id: str,
-    items: Sequence[PayrollEdit | Invitation],
+    items: Sequence[PayrollEdit | Invitation | ExistingI9Confirmation],
     subject: User,
     flow: OfferWorkflow,
-    invite: bool = False,
 ) -> list[schema.CommandResult | schema.AppointmentError]:
     """Each successful entry commits independently and replays with its own command key."""
     flow.enforce(subject, "hiring.onboarding")
@@ -261,12 +285,19 @@ def bulk_updates(
         try:
             require(item.id in allowed, "Appointment not found in this term.", 404)
             fields = item.model_dump(exclude={"id"}, exclude_unset=True)
-            if invite:
-                result = flow.act(
-                    subject, item.id, Action(**fields, action="Initiate I-9")
-                )
-            else:
+            if isinstance(item, PayrollEdit):
                 result = flow.onboarding(subject, item.id, Onboarding(**fields))
+            else:
+                result = flow.act(
+                    subject,
+                    item.id,
+                    Action(
+                        **fields,
+                        action="Confirm existing I-9"
+                        if isinstance(item, ExistingI9Confirmation)
+                        else "Initiate I-9",
+                    ),
+                )
             results.append(result)
         except HTTPException as exc:
             flow.db.rollback()
@@ -307,7 +338,18 @@ def bulk_invitations(
     flow: OfferWorkflow = Depends(),
 ) -> list[schema.CommandResult | schema.AppointmentError]:
     """Initiate I-9 processing for selected paid hires and return an outcome for each request."""
-    return bulk_updates(term_id, body, subject, flow, invite=True)
+    return bulk_updates(term_id, body, subject, flow)
+
+
+@api.post("/hr/{term_id}/existing-i9-confirmations")
+def bulk_existing_i9(
+    term_id: str,
+    body: list[ExistingI9Confirmation],
+    subject: User = Depends(registered_user),
+    flow: OfferWorkflow = Depends(),
+) -> list[schema.CommandResult | schema.AppointmentError]:
+    """Confirm an existing I-9 for each selected student and their covered paid appointments."""
+    return bulk_updates(term_id, body, subject, flow)
 
 
 @api.get("/assignment/{row_id}/history")

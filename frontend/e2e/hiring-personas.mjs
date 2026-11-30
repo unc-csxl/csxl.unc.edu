@@ -279,6 +279,11 @@ const books = [
         )
       ),
       chapter(
+        'Release all drafts for a term',
+        'Cece confirms the semester, draft count and shared deadline before opening offers across courses.',
+        39
+      ),
+      chapter(
         'Extend an open offer’s deadline',
         'Maya needs more time to respond. Cece extends the deadline and verifies the date on the existing offer.',
         14
@@ -439,6 +444,11 @@ const books = [
       )
     ],
     extra: [
+      chapter(
+        'Confirm existing I-9 records in bulk',
+        'Tatyana verifies returning students in UNC’s I-9 system, reviews which students and appointments are covered, and records the confirmations together.',
+        38
+      ),
       chapter(
         'Record one I-9 for two paid appointments',
         'Two half-load appointments belong to Sam. Tatyana records one invitation and one set of Section 1 and Section 2 milestones for both.',

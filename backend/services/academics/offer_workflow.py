@@ -1,12 +1,15 @@
 """Transactional commands for a term using individual hiring offers."""
 
+from collections.abc import Iterable
 from datetime import datetime
+from hashlib import sha256
+from typing import Literal
 from uuid import uuid4
 from fastapi import Depends, HTTPException
 from pydantic import TypeAdapter
 from sqlalchemy import func, select, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from backend.database import db_session
 from backend.entities import (
@@ -21,15 +24,19 @@ from backend.entities import (
     HRChangeEntity as Change,
 )
 from backend.entities.office_hours import CourseSiteEntity
+from backend.entities.academics import SectionEntity, SectionMemberEntity
 from backend.entities.entity_base import EntityBase
 from backend.models.user import User
 from backend.models.academics.hiring import offer_responses as schema
 from backend.models.academics.hiring.offer_workflow import (
     Action,
     Decision,
+    DraftReleasePreview,
     EditDraft,
     NewDraft,
     Onboarding,
+    ReleaseDrafts,
+    ReleasedDrafts,
     VersionedCommand,
 )
 from backend.services.permission import PermissionService
@@ -41,6 +48,13 @@ from .term import lock_hiring_term
 
 
 _decision_result = TypeAdapter(schema.DecisionResult)
+
+
+def _draft_signature(versions: Iterable[tuple[int, int]]) -> str:
+    """Identify the ordered draft IDs and revisions the coordinator reviewed."""
+    return sha256(
+        ",".join(f"{id}:{revision}" for id, revision in versions).encode()
+    ).hexdigest()
 
 
 class OfferWorkflow:
@@ -374,27 +388,99 @@ class OfferWorkflow:
         )
         return _decision_result.validate_python(result)
 
-    def publish(self, row: Assignment, actor: User, cmd: Action, at: datetime) -> None:
-        """Snapshot the course, instructors and hiring level for a newly issued offer version."""
+    def draft_release_preview(self, actor: User, term_id: str) -> DraftReleasePreview:
+        """Summarize the current term's draft assignments for the release dialog."""
+        self.enforce(actor, "hiring.admin")
+        cycle = self.cycle(term_id)
+        versions = self.db.execute(
+            select(Assignment.id, Assignment.revision)
+            .where(Assignment.term_id == term_id, Assignment.status == Status.DRAFT)
+            .order_by(Assignment.id)
+        ).all()
+        return DraftReleasePreview(
+            count=len(versions),
+            draft_signature=_draft_signature(
+                (id, revision) for id, revision in versions
+            ),
+            default_deadline=cycle.default_deadline,
+        )
+
+    def release_drafts(
+        self, actor: User, term_id: str, cmd: ReleaseDrafts
+    ) -> ReleasedDrafts:
+        """Open every reviewed draft atomically, with its own offer and assignment history."""
+        self.enforce(actor, "hiring.admin")
+        lock_hiring_term(self.db, term_id, exclusive=True)
+        self.cycle(term_id)
+        mutation = Mutation(self.db, actor, f"release-drafts/{term_id}", cmd)
+        if mutation.result is not None:
+            assert "affected_ids" in mutation.result
+            return ReleasedDrafts(released_count=len(mutation.result["affected_ids"]))
+        at = records.now()
+        require(cmd.deadline > at, "Choose a future response deadline.", 422)
+        sections = selectinload(Assignment.course_site).selectinload(
+            CourseSiteEntity.sections
+        )
+        rows = self.db.scalars(
+            select(Assignment)
+            .where(Assignment.term_id == term_id, Assignment.status == Status.DRAFT)
+            .order_by(Assignment.id)
+            .with_for_update(of=Assignment)
+            .options(
+                selectinload(Assignment.user),
+                selectinload(Assignment.hiring_level),
+                selectinload(Assignment.offers),
+                sections.selectinload(SectionEntity.course),
+                sections.selectinload(SectionEntity.staff).selectinload(
+                    SectionMemberEntity.user
+                ),
+            )
+            .execution_options(populate_existing=True)
+        ).all()
+        require(
+            cmd.draft_signature
+            == _draft_signature((row.id, row.revision) for row in rows),
+            "The draft assignments changed. Review the updated count and confirm again.",
+        )
+        require(rows, "There are no draft assignments to release.")
+        with self.db.begin_nested():
+            for row in rows:
+                self.publish(row, cmd.deadline, at, mutation)
+                row.revision += 1
+                row.modified = at.replace(tzinfo=None)
+        mutation.finish(rows[0], affected_ids=[row.id for row in rows])
+        return ReleasedDrafts(released_count=len(rows))
+
+    def publish(
+        self,
+        row: Assignment,
+        deadline: datetime,
+        at: datetime,
+        mutation: Mutation,
+        action: Literal["Send", "Reopen"] = "Send",
+    ) -> None:
+        """Snapshot the offered terms and record the release on this appointment's timeline."""
+        before = row.status.value
         snapshot = records.draft_terms(row)
         require(
             snapshot["instructors"]
             and all(i["email"] for i in snapshot["instructors"]),
-            "Assign an instructor with a contact email before issuing the offer.",
+            f"Assign an instructor with a contact email to {snapshot['course']} before issuing the offer.",
             422,
         )
         row.offer_version += 1
         row.status = Status.SENT
         offer = Offer(
             version=row.offer_version,
-            issued_by=actor.id,
+            issued_by=mutation.actor.id,
             issued_at=at,
-            initial_deadline=cmd.deadline,
-            deadline=cmd.deadline,
+            initial_deadline=deadline,
+            deadline=deadline,
             terms=snapshot,
         )
         row.offers.append(offer)
         self.db.flush()
+        mutation.log(row, action, before, deadline=deadline, terms=snapshot)
 
     def change_level(
         self, row: Assignment, cmd: Action, mutation: Mutation, at: datetime
@@ -509,7 +595,7 @@ class OfferWorkflow:
         extra: schema.CommandDetails = {}
         if cmd.action == "Change Hiring Level":
             extra = self.change_level(row, cmd, mutation, at)
-        elif cmd.action in {"Send", "Extend", "Reopen"}:
+        elif cmd.action in ("Send", "Extend", "Reopen"):
             if cmd.deadline is None or cmd.deadline <= at:
                 raise HTTPException(422, "Choose a future response deadline.")
             if cmd.action == "Extend":
@@ -530,14 +616,7 @@ class OfferWorkflow:
             else:
                 if cmd.action == "Reopen":
                     require(cmd.confirmed, "Confirm the work is still needed.", 422)
-                self.publish(row, actor, cmd, at)
-                mutation.log(
-                    row,
-                    cmd.action,
-                    before,
-                    deadline=cmd.deadline,
-                    terms=records.issued_offer(row).terms,
-                )
+                self.publish(row, cmd.deadline, at, mutation, cmd.action)
         elif cmd.action == "Withdraw":
             row.status = Status.WITHDRAWN
             mutation.log(row, cmd.action, before)
