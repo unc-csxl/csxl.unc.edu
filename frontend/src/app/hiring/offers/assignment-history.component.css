@@ -1,0 +1,96 @@
+:host {
+  display: block;
+  color: var(--hiring-on-surface);
+  overflow: hidden;
+}
+/* Site heading defaults are important; use the dialog and title roles here. */
+h2[mat-dialog-title] {
+  margin: 0;
+  font: var(--hiring-headline-small) !important;
+}
+mat-dialog-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: inherit;
+}
+.summary {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--hiring-surface-container-high);
+}
+.summary h3 {
+  margin: 0;
+  font: var(--hiring-title-large) !important;
+  color: var(--hiring-on-surface);
+}
+p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.current {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin: 12px 0 0;
+}
+.current dt {
+  color: var(--hiring-on-surface-variant);
+  font: var(--hiring-body-small);
+}
+.current dd {
+  margin: 3px 0 0;
+  font: var(--hiring-label-large);
+}
+.section-title {
+  margin: 20px 0 8px;
+  font: var(--hiring-title-medium) !important;
+}
+.date,
+small {
+  font: var(--hiring-body-small);
+  color: var(--hiring-on-surface-variant);
+}
+.date {
+  margin: 16px 0 6px;
+  font-weight: 600;
+}
+.timeline {
+  list-style: none;
+  margin: 0 0 12px 4px;
+  padding: 0 0 0 16px;
+  border-inline-start: 1px solid var(--hiring-outline-variant);
+}
+li {
+  position: relative;
+  padding: 3px 0 10px;
+}
+li::before {
+  position: absolute;
+  content: '';
+  left: -20px;
+  top: 10px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hiring-outline);
+}
+.event-title {
+  font: var(--hiring-title-small);
+}
+.fact,
+article {
+  font: var(--hiring-body-medium);
+}
+details {
+  border-top: 1px solid var(--hiring-outline-variant);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+summary {
+  cursor: pointer;
+  font: var(--hiring-label-large);
+  color: var(--hiring-primary);
+}
+article {
+  margin: 12px 0 0;
+}

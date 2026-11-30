@@ -1,6 +1,33 @@
+.level-picker {
+  margin: 0 24px 8px;
+}
+
 mat-form-field {
   width: 100%;
   margin-top: 8px;
+}
+
+.higher-choices {
+  margin: 12px 0;
+}
+.higher-choices h3 {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.higher-choices ol {
+  list-style: none;
+  padding: 0;
+}
+.higher-choices li {
+  padding: 4px 0;
+}
+.instructor-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.instructor-contacts a {
+  text-decoration: underline;
 }
 
 .semibold {

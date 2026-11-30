@@ -1,0 +1,136 @@
+@import './status-badges.css';
+
+:host {
+  display: block;
+  min-width: 0;
+  color-scheme: light dark;
+  color: var(--hiring-on-surface);
+  text-align: left;
+}
+.placement,
+.panel,
+.case {
+  background: var(--hiring-surface);
+  border: 1px solid var(--hiring-outline-variant);
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin: 10px 0;
+}
+header,
+.buttons,
+.filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+h2,
+h3,
+h4,
+p {
+  margin: 0 0 8px;
+}
+h2 {
+  font-size: 1.35rem;
+}
+h3 {
+  font-size: 1.12rem;
+}
+small,
+.receipt {
+  font-size: 0.88rem;
+}
+small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.buttons,
+.filters {
+  justify-content: flex-start;
+}
+.buttons {
+  margin-top: 10px;
+}
+form,
+.history {
+  padding: 14px 0;
+  border-top: 1px solid var(--hiring-outline-variant);
+  margin-top: 12px;
+}
+label {
+  display: block;
+  margin: 8px 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+input,
+textarea,
+select {
+  display: block;
+  width: min(100%, 32rem);
+  border: 1px solid var(--hiring-outline);
+  border-radius: 5px;
+  padding: 8px;
+  color: inherit;
+  background: var(--hiring-surface);
+}
+textarea {
+  min-height: 48px;
+}
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+input[type='checkbox'] {
+  width: auto;
+}
+a {
+  text-decoration: underline;
+  margin-right: 5px;
+}
+[role='alert'] {
+  color: var(--hiring-error);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  text-align: left;
+  padding: 8px;
+  border-bottom: 1px solid var(--hiring-outline-variant);
+}
+.scroll {
+  overflow-x: auto;
+}
+.offer-dialog {
+  background: var(--hiring-surface);
+  color: var(--hiring-on-surface);
+  border: 1px solid var(--hiring-outline-variant);
+  border-radius: 14px;
+  padding: 24px;
+  width: min(34rem, 94vw);
+  max-height: 85dvh;
+  overflow: auto;
+  box-shadow: 0 12px 42px #0003;
+  margin: auto;
+  text-align: left;
+  white-space: normal;
+}
+.offer-dialog::backdrop {
+  background: #21152d55;
+}
+.offer-dialog :is(form, .history) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.offer-dialog :is(input:not([type='checkbox']), select, textarea) {
+  width: 100%;
+}
+.offer-dialog .buttons {
+  margin-top: 16px;
+}

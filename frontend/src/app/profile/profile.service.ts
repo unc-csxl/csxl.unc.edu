@@ -9,6 +9,12 @@ export interface Permission {
   resource: string;
 }
 
+export interface PendingTAOffer {
+  id: number;
+  course: string;
+  deadline: string;
+}
+
 export interface Profile {
   id: number | null;
   pid: number;
@@ -27,6 +33,10 @@ export interface Profile {
   bio: string | null;
   linkedin: string | null;
   website: string | null;
+}
+
+export interface PersonalProfile extends Profile {
+  pending_ta_offers: PendingTAOffer[];
 }
 
 export interface PublicProfile {
@@ -48,12 +58,13 @@ export interface PublicProfile {
 })
 export class ProfileService {
   // TODO: Fully complete signal migration for profile service
-  private profileSignal: WritableSignal<Profile | undefined> =
+  private profileSignal: WritableSignal<PersonalProfile | undefined> =
     signal(undefined);
   public profile = this.profileSignal.asReadonly();
 
-  private profileSubject: Subject<Profile | undefined> = new ReplaySubject(1);
-  public profile$: Observable<Profile | undefined> =
+  private profileSubject: Subject<PersonalProfile | undefined> =
+    new ReplaySubject(1);
+  public profile$: Observable<PersonalProfile | undefined> =
     this.profileSubject.asObservable();
 
   constructor(
@@ -67,29 +78,36 @@ export class ProfileService {
 
   private refreshProfile(isAuthenticated: boolean) {
     if (isAuthenticated) {
-      this.http.get<Profile>('/api/profile').subscribe({
-        next: (profile) => {
-          this.profileSubject.next(profile);
-          this.profileSignal.set(profile);
-        },
-        error: () => {
-          this.profileSubject.next(undefined);
-          this.profileSignal.set(undefined);
-        }
+      this.http.get<PersonalProfile>('/api/profile').subscribe({
+        next: (profile) => this.setProfile(profile),
+        error: () => this.setProfile(undefined)
       });
     } else {
-      this.profileSubject.next(undefined);
-      this.profileSignal.set(undefined);
+      this.setProfile(undefined);
     }
   }
 
+  removeAnsweredTAOffer(id: number): void {
+    const profile = this.profile();
+    if (profile?.pending_ta_offers?.some((offer) => offer.id === id)) {
+      this.setProfile({
+        ...profile,
+        pending_ta_offers: profile.pending_ta_offers.filter(
+          (offer) => offer.id !== id
+        )
+      });
+    }
+  }
+
+  private setProfile(profile: PersonalProfile | undefined) {
+    this.profileSignal.set(profile);
+    this.profileSubject.next(profile);
+  }
+
   put(profile: Profile) {
-    return this.http.put<Profile>('/api/profile', profile).pipe(
-      tap((profile) => {
-        this.profileSubject.next(profile);
-        this.profileSignal.set(profile);
-      })
-    );
+    return this.http
+      .put<PersonalProfile>('/api/profile', profile)
+      .pipe(tap((profile) => this.setProfile(profile)));
   }
 
   search(query: string) {

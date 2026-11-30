@@ -1,0 +1,8 @@
+{
+  "include": ["backend"],
+  "typeCheckingMode": "basic",
+  "reportMissingParameterType": "error",
+  "reportGeneralTypeIssues": "error",
+  "reportDeprecated": "error",
+  "reportImportCycles": "error"
+}

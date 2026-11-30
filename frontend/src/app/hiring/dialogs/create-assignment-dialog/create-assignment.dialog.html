@@ -1,7 +1,10 @@
 <h2 mat-dialog-title>Create Assignment</h2>
 <mat-dialog-content>
   <form [formGroup]="createAssignmentForm">
-    <user-lookup [users]="users" [maxSelected]="1" />
+    <user-lookup
+      [users]="users"
+      [maxSelected]="1"
+      (usersChanged)="studentChanged()" />
     <mat-form-field appearance="outline">
       <mat-label>Select Level</mat-label>
       <mat-select formControlName="level">

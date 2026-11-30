@@ -1,0 +1,140 @@
+:host(tbody) {
+  display: table-row-group;
+}
+.payroll-status {
+  display: block;
+  margin-top: 4px;
+  font-weight: 600;
+}
+.payroll-status.processed {
+  color: light-dark(#245d3b, #b9efd0);
+}
+.expired {
+  color: var(--hiring-error);
+}
+.row-menu {
+  --mat-icon-button-state-layer-size: 36px;
+}
+td {
+  font-size: 0.92rem;
+  height: 54px;
+  vertical-align: middle;
+  padding: 12px 10px;
+}
+
+.appointment td {
+  height: 48px;
+  padding: 5px 6px;
+  font-size: 0.875rem;
+}
+.appointment.selected {
+  background: var(--hiring-secondary-container);
+  color: var(--hiring-on-secondary-container);
+}
+.appointment small {
+  font-size: 0.78rem;
+}
+.appointment .status {
+  font-size: 0.8rem;
+  padding: 2px 6px;
+}
+.completion button {
+  white-space: nowrap;
+}
+.hire-review {
+  margin: 16px 0;
+}
+.hire-review > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 2fr) minmax(0, 3fr);
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hiring-outline-variant);
+}
+.hire-review dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.hire-review .needs-attention {
+  color: var(--hiring-error);
+}
+.hire-review small {
+  font-weight: 400;
+}
+.text-action {
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--hiring-primary, var(--hiring-on-surface));
+  background: transparent;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.payroll-id {
+  width: 100%;
+  min-width: 5.2rem;
+  max-width: 9rem;
+  padding: 5px 6px;
+  font-variant-numeric: tabular-nums;
+}
+.payroll-id.dirty {
+  outline: 2px solid var(--hiring-primary, currentColor);
+}
+.row-details td {
+  height: auto;
+  background: var(--hiring-surface-container-high);
+  font-size: 0.86rem;
+}
+.row-details span,
+.row-details a {
+  margin-inline: 8px;
+}
+.scope-note {
+  background: var(--hiring-secondary-container);
+  color: var(--hiring-on-secondary-container);
+  border-radius: 8px;
+  padding: 12px;
+}
+@media (max-width: 650px) {
+  :host(.hr-row) {
+    display: block;
+    width: 100%;
+  }
+  .appointment {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+    border-top: 1px solid var(--hiring-outline-variant);
+    padding: 8px 0;
+  }
+  .appointment td,
+  .row-details td {
+    display: block;
+    height: auto;
+    border: 0;
+    min-width: 0;
+    padding: 2px 4px;
+  }
+  .appointment td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .selection,
+  .row-actions {
+    grid-column: 1/-1;
+  }
+  .appointment .completion:empty {
+    display: none;
+  }
+  .row-details {
+    display: block;
+  }
+}
+
+.overdue {
+  color: var(--hiring-error);
+  font-weight: 600;
+}

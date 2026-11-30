@@ -7,7 +7,9 @@
     <mat-card-subtitle>
       <div class="title-group">
         <span class="preference">{{ item.preference + 1 }}. </span>
-        <span> {{ item.application.applicant_name }}</span>
+        <button type="button" class="applicant-name">
+          {{ item.application.applicant_name }}
+        </button>
         <div class="title-accessory">
           <span
             [class]="
@@ -16,12 +18,7 @@
                 ? 'primary-fixed-dim-background'
                 : 'secondary-container-background')
             ">
-            @if (item.application.type === 'new_uta') {
-              UTA
-            }
-            @if (item.application.type === 'gta') {
-              GTA
-            }
+            {{ positionBadge }}
           </span>
           @if (item.application.type === 'new_uta') {
             <span
@@ -55,7 +52,11 @@
                 ? 'primary-background'
                 : 'secondary-background')
             "
-            >#{{ item.applicant_course_ranking }}</span
+            >{{
+              item.applicant_course_ranking
+                ? '#' + item.applicant_course_ranking
+                : 'Unranked'
+            }}</span
           >
         </p>
       </div>

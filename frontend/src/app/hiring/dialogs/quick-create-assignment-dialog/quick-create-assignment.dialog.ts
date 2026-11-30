@@ -24,7 +24,6 @@ import {
 import { FormBuilder, FormControl, Validators } from '@angular/forms';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ApplicationDialog } from '../application-dialog/application-dialog.dialog';
-import { filter, map } from 'rxjs';
 
 export interface QuickCreateAssignmentDialogData {
   user: PublicProfile;
@@ -72,49 +71,19 @@ export class QuickCreateAssignmentDialog {
   ) {
     this.user = data.user;
 
-    // Simple hack to automatically populate the level...
-    let review = data.courseAdmin.reviews.find(
-      (r) => r.applicant_id == data.user.id
+    const review = data.courseAdmin.reviews.find(
+      (r) => r.applicant_id === data.user.id
     )!;
-    let program = review.application.program_pursued!;
-    let defaultLevelSearch: string | null;
-    switch (program) {
-      case 'PhD':
-        defaultLevelSearch = '1.0 PhD TA';
-        break;
-      case 'PhD (ABD)':
-        defaultLevelSearch = '1.0 PhD (ABD) TA';
-        break;
-      case 'BS/MS':
-      case 'MS':
-        defaultLevelSearch = '1.0 MS TA';
-        break;
-      default:
-        defaultLevelSearch = '10h UTA';
-        break;
-    }
-
+    const desired = review.desired_level_id ?? review.default_level_id;
     const level = this.hiringService
-      .hiringLevels()
-      .find((level) => level.title == defaultLevelSearch);
+      .activeHiringlevels()
+      .find((item) => item.id === desired);
     if (level) {
       this.createAssignmentForm.get('level')?.setValue(level);
     }
 
     this.hiringService
       .conflictCheck(review.application_id)
-      // .pipe(
-      //   map((conflictCheck) => {
-      //     let thisPriority = conflictCheck.priorities.find(
-      //       (priority) =>
-      //         priority.course_site_id == data.courseSite.course_site_id
-      //     );
-      //     if (thisPriority) {
-      //       let minStudentPriority
-      //     }
-      //     return conflictCheck;
-      //   })
-      // )
       .subscribe((result) => (this.conflictCheck = result));
   }
 

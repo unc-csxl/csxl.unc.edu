@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from enum import Enum
 
 from ...application import Comp227, ApplicationUnderReview
@@ -15,6 +15,29 @@ class ApplicationReviewStatus(Enum):
     PREFERRED = "Preferred"
 
 
+class InstructorContact(BaseModel):
+    name: str
+    email: str | None
+
+
+class HigherRankedSelection(BaseModel):
+    rank: int
+    section_id: int
+    course: str
+    title: str
+    instructors: list[InstructorContact]
+
+
+class DesiredLevel(BaseModel):
+    desired_level_id: int | None
+
+
+class ReviewLevel(BaseModel):
+    id: int
+    title: str
+    load: float
+
+
 class ApplicationReview(BaseModel):
     """
     Pydantic model to represent an `ApplicationReview`.
@@ -28,6 +51,7 @@ class ApplicationReview(BaseModel):
     status: ApplicationReviewStatus = ApplicationReviewStatus.NOT_PROCESSED
     preference: int
     notes: str
+    desired_level_id: int | None = None
 
 
 class ApplicationReviewOverview(ApplicationReview):
@@ -38,10 +62,13 @@ class ApplicationReviewOverview(ApplicationReview):
     status: ApplicationReviewStatus = ApplicationReviewStatus.NOT_PROCESSED
     preference: int
     notes: str
-    applicant_course_ranking: int
+    applicant_course_ranking: int | None
+    default_level_id: int | None = None
+    level_options: list[ReviewLevel] = Field(default_factory=list)
 
 
 class HiringStatus(BaseModel):
+    can_rank: bool = True
     not_preferred: list[ApplicationReviewOverview]
     not_processed: list[ApplicationReviewOverview]
     preferred: list[ApplicationReviewOverview]

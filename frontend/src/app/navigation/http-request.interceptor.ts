@@ -7,10 +7,19 @@ import {
   HttpResponse,
   HttpErrorResponse
 } from '@angular/common/http';
-import { Observable, of } from 'rxjs';
+import { EMPTY, Observable } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 import { NavigationService } from './navigation.service';
 import { AuthenticationService } from '../authentication.service';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { Router } from '@angular/router';
+
+export function isPermissionDenied(error: HttpErrorResponse): boolean {
+  return (
+    error.status === 403 &&
+    error.headers.get('X-CSXL-Permission-Denied') === 'true'
+  );
+}
 
 @Injectable({
   providedIn: 'root'
@@ -18,13 +27,15 @@ import { AuthenticationService } from '../authentication.service';
 export class HttpRequestInterceptor implements HttpInterceptor {
   constructor(
     private navigationService: NavigationService,
-    private authService: AuthenticationService
+    private authService: AuthenticationService,
+    private router: Router,
+    private snackBar: MatSnackBar
   ) {}
 
   intercept(
-    request: HttpRequest<any>,
+    request: HttpRequest<unknown>,
     next: HttpHandler
-  ): Observable<HttpEvent<any>> {
+  ): Observable<HttpEvent<unknown>> {
     if (request.method === 'GET') {
       this.navigationService.setLoading(true);
     } else {
@@ -32,26 +43,31 @@ export class HttpRequestInterceptor implements HttpInterceptor {
     }
 
     return next.handle(request).pipe(
-      catchError((e) => {
+      catchError((e: unknown) => {
         if (request.method === 'GET') {
           this.navigationService.setLoading(false);
         } else {
           this.navigationService.setSending(false);
         }
-        if (e instanceof HttpErrorResponse) {
-          if (e.status === 401) {
-            this.authService.signOut();
-          } else {
-            if (
-              e.status === 403 &&
-              ['POST', 'PUT', 'PATCH'].includes(request.method)
-            ) {
-              this.navigationService.forbiddenSaveError();
-            }
-            throw e;
-          }
+        if (!(e instanceof HttpErrorResponse)) throw e;
+        if (e.status === 401) {
+          this.authService.signOut();
+          return EMPTY;
         }
-        return of(e);
+        if (isPermissionDenied(e)) {
+          this.snackBar.open(
+            'You do not have permission to access this resource.',
+            'Dismiss',
+            { duration: 8000 }
+          );
+          void this.router.navigateByUrl('/', { replaceUrl: true });
+        } else if (
+          e.status === 403 &&
+          ['POST', 'PUT', 'PATCH'].includes(request.method)
+        ) {
+          this.navigationService.forbiddenSaveError();
+        }
+        throw e;
       }),
       tap((e) => {
         if (e instanceof HttpResponse) {

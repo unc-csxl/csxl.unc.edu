@@ -24,6 +24,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ApplicationDialog } from '../dialogs/application-dialog/application-dialog.dialog';
 import { HttpErrorResponse } from '@angular/common/http';
+import { isPermissionDenied } from '../../navigation/http-request.interceptor';
 
 @Component({
   selector: 'app-hiring-preferences',
@@ -46,6 +47,7 @@ export class HiringPreferencesComponent {
 
   courseSiteId: number;
 
+  canRank = false;
   isDropProcessing: boolean = false;
 
   /** Constructor */
@@ -61,6 +63,7 @@ export class HiringPreferencesComponent {
     this.hiringService
       .getStatus(this.courseSiteId)
       .subscribe((hiringStatus) => {
+        this.canRank = hiringStatus.can_rank !== false;
         this.notPreferred = hiringStatus.not_preferred;
         this.notProcessed = hiringStatus.not_processed;
         this.preferred = hiringStatus.preferred;
@@ -128,6 +131,7 @@ export class HiringPreferencesComponent {
   private saveErrorSnackBar(error: Error) {
     let message = 'Error Saving Preferences: ';
     if (error instanceof HttpErrorResponse) {
+      if (isPermissionDenied(error)) return;
       if (error.status == 403) {
         message +=
           "Request payload blocked by UNC's firewall. Be sure you are connected to Eduroam or via VPN, reload the page, and try again.";
@@ -152,6 +156,7 @@ export class HiringPreferencesComponent {
       data: {
         courseSiteId: this.courseSiteId,
         review: application,
+        viewOnly: !this.canRank,
         status: {
           not_preferred: this.notPreferred,
           not_processed: this.notProcessed,
@@ -177,14 +182,16 @@ export class HiringPreferencesComponent {
    */
   passOnNonFirstChoiceApplicants() {
     let notFirstChoice = this.notProcessed.filter(
-      (a) => a.applicant_course_ranking > 1
+      (a) => a.applicant_course_ranking !== 1
     );
     this.notProcessed = this.notProcessed.filter(
       (a) => a.applicant_course_ranking === 1
     );
     this.notPreferred = this.notPreferred.concat(notFirstChoice);
     this.notPreferred.sort(
-      (a, b) => a.applicant_course_ranking - b.applicant_course_ranking
+      (a, b) =>
+        (a.applicant_course_ranking ?? Infinity) -
+        (b.applicant_course_ranking ?? Infinity)
     );
     this.updateHiringStatus();
   }

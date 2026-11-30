@@ -1,0 +1,319 @@
+<mat-card
+  appearance="outlined"
+  role="article"
+  class="placement student-offer"
+  [attr.data-id]="row.id"
+  [attr.aria-labelledby]="'offer-title-' + row.id">
+  <mat-card-header>
+    <h3 mat-card-title #title tabindex="-1" [id]="'offer-title-' + row.id">
+      <span class="title-large">{{
+        row.status === 'Student Accepted'
+          ? 'You accepted the ' + row.terms.course + ' offer'
+          : row.status === 'Offer Open'
+            ? 'Teaching assistant offer for ' + row.terms.course
+            : row.terms.course
+      }}</span>
+    </h3>
+    <p mat-card-subtitle>{{ row.term_name }} · Offer {{ row.version }}</p>
+    @if (row.status !== 'Student Accepted') {
+      <span class="status" [attr.data-state]="row.status">{{
+        statusLabel(row)
+      }}</span>
+    }
+  </mat-card-header>
+  <mat-card-content>
+    @switch (row.status) {
+      @case ('Student Accepted') {
+        <section class="next-step">
+          <h4>What happens next?</h4>
+          <p>
+            {{
+              row.terms.credit
+                ? 'The department will confirm your COMP 227 enrollment.'
+                : row.term_i9_verified
+                  ? 'Your I-9 is complete for this term. HR will confirm hiring for this appointment.'
+                  : 'The department will contact you with instructions for completing your hiring paperwork. Watch your university email.'
+            }}
+          </p>
+        </section>
+      }
+      @case ('Awaiting I-9') {
+        <section class="next-step">
+          <h4>
+            @if (row.cleared_to_start) {
+              <span class="status" data-state="Cleared to Work"
+                >Cleared to Work</span
+              >
+            } @else {
+              Complete your I-9 paperwork
+            }
+          </h4>
+          <p>
+            {{
+              row.cleared_to_start
+                ? 'You may begin working with your instructor on your authorized appointment start date. Follow HR’s instructions to present your documents for Section 2.'
+                : 'Follow the instructions in your university email to sign Section 1 and arrange to present your documents to HR for Section 2.'
+            }}
+          </p>
+          @if (row.first_work_on || row.section2_due_on) {
+            <dl class="facts deadlines" aria-label="I-9 deadlines">
+              @if (row.first_work_on) {
+                <div>
+                  <dt>Section 1 deadline</dt>
+                  <dd>
+                    <time [attr.datetime]="row.first_work_on">{{
+                      row.first_work_on + 'T00:00:00Z'
+                        | date: 'fullDate' : 'UTC'
+                    }}</time>
+                  </dd>
+                </div>
+              }
+              @if (row.section2_due_on) {
+                <div>
+                  <dt>Section 2 deadline</dt>
+                  <dd>
+                    <time [attr.datetime]="row.section2_due_on">{{
+                      row.section2_due_on + 'T00:00:00Z'
+                        | date: 'fullDate' : 'UTC'
+                    }}</time>
+                  </dd>
+                </div>
+              }
+            </dl>
+          }
+        </section>
+      }
+      @case ('Hiring Completed') {
+        <p class="message">
+          {{
+            row.terms.credit
+              ? 'The department has confirmed your COMP 227 enrollment for this assignment.'
+              : 'You have been officially hired as a TA for this course.'
+          }}
+        </p>
+      }
+      @case ('Student Declined') {
+        <p class="message">
+          You have declined this TA position. The department has received your
+          response.
+        </p>
+      }
+      @case ('Offer Expired') {
+        <p class="message">
+          The acceptance deadline has passed. If you are still interested,
+          contact your instructor.
+        </p>
+      }
+      @case ('Offer Withdrawn') {
+        <p class="message">The hiring team has withdrawn this offer.</p>
+      }
+    }
+    @if (row.cleared_to_start && row.status !== 'Awaiting I-9') {
+      <p class="message">
+        <span class="status" data-state="Cleared to Work">Cleared to Work</span>
+        You may begin working on your authorized appointment start date.
+      </p>
+    }
+    <dl class="facts">
+      <div>
+        <dt>Hiring level</dt>
+        <dd>{{ row.terms.level }}</dd>
+      </div>
+      <div>
+        <dt>{{ row.terms.credit ? 'Course credit' : 'Pay' }}</dt>
+        <dd><ng-container *ngTemplateOutlet="compensation" /></dd>
+      </div>
+      @if (row.deadline) {
+        <div>
+          <dt>Acceptance deadline</dt>
+          <dd>{{ label(row.deadline) }}</dd>
+        </div>
+      }
+      @if (currentReceipt; as receipt) {
+        <div>
+          <dt>
+            {{ receipt.decision === 'Accept' ? 'Accepted on' : 'Declined on' }}
+          </dt>
+          <dd>{{ receipt.at | date: 'medium' }}</dd>
+        </div>
+      }
+      @if (row.ends_on) {
+        <div>
+          <dt>End effective</dt>
+          <dd>{{ row.ends_on | date: 'mediumDate' }}</dd>
+        </div>
+      }
+    </dl>
+    @if (currentReceipt; as receipt) {
+      @if (
+        receipt.decision === 'Accept' &&
+        receipt.terms.level_id !== row.terms.level_id
+      ) {
+        <section class="next-step">
+          <h4>
+            Your appointment has been updated from
+            {{ receipt.terms.level }} to {{ row.terms.level }}.
+          </h4>
+        </section>
+        <details class="previous">
+          <summary>Original acceptance · {{ receipt.terms.level }}</summary>
+          <p>
+            {{ receipt.at | date: 'medium' }} · {{ receipt.terms.level }} ·
+            {{
+              receipt.terms.credit
+                ? 'COMP 227 course credit'
+                : (receipt.terms.compensation | currency) + ' per semester'
+            }}
+          </p>
+        </details>
+      }
+    }
+    @if (row.status === 'Offer Open') {
+      @if (row.offer_updated) {
+        <p>
+          <strong class="font-on-surface"
+            >Your offer has been updated. Please review and respond.</strong
+          >
+        </p>
+      }
+      <p class="condition">
+        {{
+          row.terms.credit
+            ? 'Accepting starts the COMP 227 enrollment confirmation process.'
+            : 'Additional university hiring paperwork and approvals will be required after you accept.'
+        }}
+      </p>
+      <p>
+        If you are unable to meet the hourly expectations of this hiring level,
+        <strong>do not</strong> accept this offer. Instead, reach out to your
+        assigned instructor.
+      </p>
+      <div class="buttons">
+        <button mat-flat-button (click)="choose('Accept')">
+          Accept offer to serve as a {{ row.terms.level }}
+        </button>
+        <button mat-stroked-button (click)="choose('Decline')">
+          Decline offer
+        </button>
+      </div>
+    }
+    @if (previousReceipts.length) {
+      <details class="previous">
+        <summary>
+          Previous offer responses ({{ previousReceipts.length }})
+        </summary>
+        <ul>
+          @for (receipt of previousReceipts; track receipt.version) {
+            <li>
+              Offer {{ receipt.version }} ·
+              {{ receipt.decision === 'Accept' ? 'Accepted' : 'Declined' }}
+              {{ receipt.at | date: 'medium' }} · {{ receipt.terms.level }} ·
+              {{
+                receipt.terms.credit
+                  ? 'COMP 227 course credit'
+                  : (receipt.terms.compensation | currency) + ' per semester'
+              }}
+            </li>
+          }
+        </ul>
+      </details>
+    }
+    @if (row.status !== 'Offer Open') {
+      <a mat-button class="return-link" routerLink="/">Return to portal</a>
+    }
+  </mat-card-content>
+  <footer>
+    <p>Contact your assigned instructor if you have any questions</p>
+    <ng-container *ngTemplateOutlet="instructors" />
+  </footer>
+  <dialog
+    #confirmation
+    class="offer-dialog decision-dialog"
+    [attr.aria-labelledby]="'confirm-offer-' + row.id"
+    (cancel)="cancel($event)">
+    @if (decision) {
+      <form (ngSubmit)="submit()">
+        <h2 #confirmTitle tabindex="-1" [id]="'confirm-offer-' + row.id">
+          {{ decision === 'Accept' ? 'Accept' : 'Decline' }} the
+          {{ row.terms.course }} offer?
+        </h2>
+        <p>{{ row.term_name }} · Teaching assistant appointment</p>
+        <dl class="facts">
+          <div>
+            <dt>Hiring level</dt>
+            <dd>{{ row.terms.level }}</dd>
+          </div>
+          <div>
+            <dt>{{ row.terms.credit ? 'Course credit' : 'Pay' }}</dt>
+            <dd><ng-container *ngTemplateOutlet="compensation" /></dd>
+          </div>
+          @if (row.deadline) {
+            <div>
+              <dt>Respond by</dt>
+              <dd>{{ label(row.deadline) }}</dd>
+            </div>
+          }
+        </dl>
+        <p><strong>Your decision is final once you confirm.</strong></p>
+        @if (decision === 'Accept') {
+          <p>
+            {{
+              row.terms.credit
+                ? 'By accepting, you agree to serve at this hiring level for course credit. The department must confirm your COMP 227 enrollment.'
+                : 'By accepting, you agree to serve at this hiring level and pay. Your appointment is subject to completion of required paperwork and university approval.'
+            }}
+          </p>
+        } @else {
+          <p>
+            By declining, you are telling the department you will not take this
+            appointment.
+          </p>
+        }
+        <p>
+          If anything looks incorrect, cancel this confirmation and email your
+          assigned instructor before responding.
+        </p>
+        <ng-container *ngTemplateOutlet="instructors" />
+        @if (error) {
+          <p role="alert">
+            {{ error }}
+            <button mat-button type="button" (click)="reload()">Reload</button>
+          </p>
+        }
+        <div class="buttons">
+          <button mat-button type="button" [disabled]="busy" (click)="cancel()">
+            Cancel
+          </button>
+          <button mat-flat-button type="submit" [disabled]="busy || !!error">
+            {{
+              decision === 'Accept' ? 'Confirm acceptance' : 'Confirm decline'
+            }}
+          </button>
+        </div>
+      </form>
+    }
+  </dialog>
+</mat-card>
+<ng-template #instructors>
+  <ul class="instructor-contacts">
+    @for (i of row.terms.instructors; track $index) {
+      <li>
+        @if (i.email) {
+          <a [href]="'mailto:' + i.email">{{ i.name }} ({{ i.email }})</a>
+        } @else {
+          {{ i.name }}
+        }
+      </li>
+    } @empty {
+      <li>
+        No instructor contact is listed. Please contact your hiring coordinator.
+      </li>
+    }
+  </ul>
+</ng-template>
+<ng-template #compensation>{{
+  row.terms.credit
+    ? 'COMP 227 course credit'
+    : (row.terms.compensation | currency: 'USD' : 'symbol' : '1.0-2') +
+      ' per semester'
+}}</ng-template>

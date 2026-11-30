@@ -1,5 +1,25 @@
-import { Component } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { Component, inject } from '@angular/core';
+import {
+  ActivatedRoute,
+  NavigationEnd,
+  ResolveFn,
+  Router
+} from '@angular/router';
+import { HttpClient } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter } from 'rxjs';
+import { TabLink } from '../../shared/tab-container/tab-container.widget';
+
+export interface HiringNavigation {
+  can_view_preferences: boolean;
+  has_assignments: boolean;
+  has_active: boolean;
+  roster: { title: string; term_name: string; uses_offers: boolean } | null;
+}
+export const courseHiringNavigation: ResolveFn<HiringNavigation> = (route) =>
+  inject(HttpClient).get<HiringNavigation>(
+    '/api/hiring/course/' + route.paramMap.get('courseSiteId') + '/navigation'
+  );
 
 @Component({
   selector: 'app-hiring-page',
@@ -8,18 +28,44 @@ import { ActivatedRoute } from '@angular/router';
   standalone: false
 })
 export class HiringPageComponent {
-  links = [
-    {
+  links: TabLink[] = [];
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router
+  ) {
+    router.events
+      .pipe(
+        filter((e) => e instanceof NavigationEnd),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => this.update());
+    this.update(false);
+  }
+  private update(navigate = true) {
+    const nav: HiringNavigation = this.route.snapshot.data['hiringNavigation'];
+    const base = '/hiring/' + this.route.snapshot.paramMap.get('courseSiteId');
+    const preferences = {
       label: 'Preferences',
-      path: `/hiring/${this.route.snapshot.params['courseSiteId']}/preferences`,
+      path: base + '/preferences',
       icon: 'format_list_numbered'
-    },
-    {
+    };
+    const assignments = {
       label: 'Assignments',
-      path: `/hiring/${this.route.snapshot.params['courseSiteId']}/assignments`,
+      path: base + '/assignments',
       icon: 'assignment'
-    }
-  ];
-
-  constructor(private route: ActivatedRoute) {}
+    };
+    this.links = !nav.can_view_preferences
+      ? [assignments]
+      : nav.has_assignments
+        ? nav.has_active
+          ? [assignments, preferences]
+          : [preferences, assignments]
+        : [preferences];
+    const child = this.route.snapshot.firstChild?.routeConfig?.path;
+    if (
+      navigate &&
+      !this.links.some((link) => link.path === base + '/' + child)
+    )
+      void this.router.navigateByUrl(this.links[0].path, { replaceUrl: true });
+  }
 }

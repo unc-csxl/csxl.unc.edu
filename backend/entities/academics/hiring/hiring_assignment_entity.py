@@ -3,15 +3,17 @@
 from sqlalchemy import Integer, String, Float, Boolean, ForeignKey, DateTime, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import Enum as SQLAlchemyEnum
-from typing import Self
-from datetime import datetime
+from typing import TYPE_CHECKING, Self
+from datetime import date, datetime
 
 from backend.models.application import ReleasedHiringAssignment
 
 from ...entity_base import EntityBase
 from ....models import PublicUser
 from ....models.roster_role import RosterRole
+from ....models.academics.hiring.conflict_check import ConflictAssignment
 from ....models.academics.hiring.hiring_assignment import (
+    InstructorAssignmentOverview,
     HiringAssignmentStatus,
     HiringAssignmentOverview,
     HiringAssignmentDraft,
@@ -19,6 +21,13 @@ from ....models.academics.hiring.hiring_assignment import (
     HiringAssignmentCsvRow,
     HiringAssignmentSummaryCsvRow,
 )
+
+if TYPE_CHECKING:
+    from backend.entities.academics.term_entity import TermEntity
+    from backend.entities.office_hours.course_site_entity import CourseSiteEntity
+    from backend.entities.user_entity import UserEntity
+    from .hiring_level_entity import HiringLevelEntity
+    from .offer_workflow import IssuedOfferEntity, TermI9Entity
 
 __authors__ = ["Ajay Gandecha"]
 __copyright__ = "Copyright 2024"
@@ -36,6 +45,7 @@ class HiringAssignmentEntity(EntityBase):
         Index("academics__hiring_term_idx", "term_id", "hiring_level_id", unique=False),
         Index("academics__hiring_course_site_idx", "course_site_id", unique=False),
         Index("academics__hiring_user_idx", "user_id", unique=False),
+        Index("hiring_assignment_user_term", "user_id", "term_id"),
         Index(
             "academics__hiring_application_review_idx",
             "application_review_id",
@@ -66,6 +76,15 @@ class HiringAssignmentEntity(EntityBase):
     # NOTE: This defines a one-to-many relationship between the user and assignments tables.
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), nullable=False)
     user: Mapped["UserEntity"] = relationship(back_populates="hiring_assignments")
+    i9_record_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "academics__hiring__term_i9.id",
+            name="hiring_assignment_i9_record_fk",
+            use_alter=True,
+        ),
+        index=True,
+    )
+    i9_record: Mapped["TermI9Entity | None"] = relationship(foreign_keys=[i9_record_id])
 
     # Optional ID for an application review.
     # NOTE: This defines a one-to-many relationship between the user and assignments tables.
@@ -87,6 +106,15 @@ class HiringAssignmentEntity(EntityBase):
         SQLAlchemyEnum(HiringAssignmentStatus),
         nullable=False,
     )
+
+    revision: Mapped[int] = mapped_column(default=0, server_default="0")
+    offer_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    offers: Mapped[list["IssuedOfferEntity"]] = relationship(
+        order_by="IssuedOfferEntity.version"
+    )
+    i9_requirement: Mapped[str | None]
+    ends_on: Mapped[date | None]
+    hr_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Position number (listed in ConnectCarolina, used for hiring purposes)
     position_number: Mapped[str] = mapped_column(String, nullable=True)
@@ -136,7 +164,16 @@ class HiringAssignmentEntity(EntityBase):
             notes=self.notes,
         )
 
-    def to_summary_overview_model(self) -> HiringAssignmentSummaryOverview:
+    def to_instructor_overview(self) -> InstructorAssignmentOverview:
+        return InstructorAssignmentOverview(
+            id=self.id,
+            user=self.user.to_public_model(),
+            level=self.hiring_level.to_model(),
+            status=self.status,
+            i9=self.i9,
+        )
+
+    def to_conflict_assignment(self) -> ConflictAssignment:
         sections = self.course_site.sections
         instructors: list[str] = []
         for section in sections:
@@ -146,15 +183,20 @@ class HiringAssignmentEntity(EntityBase):
                 if staff.member_role == RosterRole.INSTRUCTOR
             ]
 
-        return HiringAssignmentSummaryOverview(
+        return ConflictAssignment(
             id=self.id,
-            application_review_id=self.application_review_id,
             course_site_id=self.course_site_id,
             course="COMP" + self.course_site.sections[0].course.number,
-            user=self.user.to_model(),
-            instructors=", ".join(map(str, list(set(instructors)))),
+            instructors=", ".join(sorted(set(instructors))),
             level=self.hiring_level.to_model(),
             status=self.status,
+        )
+
+    def to_summary_overview_model(self) -> HiringAssignmentSummaryOverview:
+        return HiringAssignmentSummaryOverview(
+            **self.to_conflict_assignment().model_dump(),
+            application_review_id=self.application_review_id,
+            user=self.user.to_model(),
             position_number=self.position_number,
             epar=self.epar,
             i9=self.i9,
@@ -212,6 +254,6 @@ class HiringAssignmentEntity(EntityBase):
 
         return ReleasedHiringAssignment(
             course=course_text,
-            instructors=instructors,
+            instructors=list(instructors),
             level_title=self.hiring_level.title,
         )

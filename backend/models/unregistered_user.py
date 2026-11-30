@@ -1,6 +1,8 @@
 """Unregistered User model prior to completing registration."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from .academics.hiring.offer_workflow import PendingTAOffer
 
 
 __authors__ = ["Kris Jordan"]
@@ -23,3 +25,4 @@ class UnregisteredUser(BaseModel):
     last_name: str = ""
     email: str = ""
     pronouns: str = ""
+    pending_ta_offers: list[PendingTAOffer] = Field(default_factory=list)

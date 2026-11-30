@@ -46,7 +46,7 @@ class ApplicationService:
         self,
         session: Session = Depends(db_session),
         permission_svc: PermissionService = Depends(),
-    ):
+    ) -> None:
         """Initializes a new ApplicationService.
 
         Args:
@@ -83,15 +83,13 @@ class ApplicationService:
             self._permission_svc.enforce(
                 subject,
                 "applications.create",
-                f"applications/{application.id}",
+                "applications/*",
             )
 
-        # Remove the application ID, if it exists
-        if application.id:
-            application.id = None
-
         # Create the new application
-        application_entity = ApplicationEntity.from_model(application)
+        application_entity = ApplicationEntity.from_model(
+            application.model_copy(update={"id": None})
+        )
         self._session.add(application_entity)
         self._session.commit()
 
@@ -113,23 +111,18 @@ class ApplicationService:
 
     def update(self, subject: User, application: Application) -> Application:
         """Updates an application"""
-        # Ensure that users cannot create applications for people other than themselves.
-        if subject.id != application.user_id:
-            self._permission_svc.enforce(
-                subject,
-                "applications.update",
-                f"applications/{application.id}",
-            )
-
-        # Ensures that the application exists.
-        application_query = select(ApplicationEntity).where(
-            ApplicationEntity.id == application.id
+        application_entity = (
+            self._session.get(ApplicationEntity, application.id)
+            if application.id is not None
+            else None
         )
-        application_entity = self._session.scalars(application_query).first()
-
         if application_entity is None:
             raise ResourceNotFoundException(
-                f"Cannot update an application that does not exist."
+                "Cannot update an application that does not exist."
+            )
+        if subject.id != application_entity.user_id:
+            self._permission_svc.enforce(
+                subject, "applications.update", f"applications/{application_entity.id}"
             )
 
         # Update the application

@@ -2,7 +2,7 @@
 
 from sqlalchemy import Integer, String, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from typing import Self
+from typing import TYPE_CHECKING, Self
 from sqlalchemy import Enum as SQLAlchemyEnum
 from itertools import groupby
 
@@ -13,6 +13,10 @@ from ....models.academics.hiring.application_review import (
     ApplicationReviewOverview,
     ApplicationReviewCsvRow,
 )
+
+if TYPE_CHECKING:
+    from backend.entities.application_entity import ApplicationEntity
+    from backend.entities.office_hours import CourseSiteEntity
 
 __authors__ = ["Ajay Gandecha"]
 __copyright__ = "Copyright 2024"
@@ -48,6 +52,10 @@ class ApplicationReviewEntity(EntityBase):
         back_populates="application_reviews"
     )
 
+    desired_level_id: Mapped[int | None] = mapped_column(
+        ForeignKey("academics__hiring__level.id")
+    )
+
     # Status
     status: Mapped[ApplicationReviewStatus] = mapped_column(
         SQLAlchemyEnum(ApplicationReviewStatus),
@@ -76,6 +84,7 @@ class ApplicationReviewEntity(EntityBase):
             status=model.status,
             preference=model.preference,
             notes=model.notes,
+            desired_level_id=model.desired_level_id,
         )
 
     def to_overview_model(self) -> ApplicationReviewOverview:
@@ -85,43 +94,15 @@ class ApplicationReviewEntity(EntityBase):
         Returns:
             ApplicationReviewOverview: `ApplicationReviewOverview` object from the entity
         """
-        # Determine the ranking of the applicant for a given course
-        # 1. Find all of the applicant's preferred sections
-        applicant_section_preferences = self.application.preferred_sections
-        # 2. Find the course sites that the applicant's preferred sections are attached to.
-        preferences_course_site_ids = [
-            section.course_site_id for section in applicant_section_preferences
-        ]
-        # 3. Remove duplicates in the list above while preserving an ordering.
-        #    (i.e., keep only the first occurrence of each ID)
-        #    Note: Cannot just use a set since sets are unordered.
-        found_course_site_ids = set()
-        preferences_course_site_ids_no_duplicates = []
-        for course_site_id in preferences_course_site_ids:
-            if course_site_id not in found_course_site_ids:
-                preferences_course_site_ids_no_duplicates.append(course_site_id)
-                found_course_site_ids.add(course_site_id)
-
-        # 3. Find the applicant's preference for the sections included in the course site by
-        #    determining the first index where the course site ID occurs in the list above.
-        #    Example:
-        #    Assume a student applied to 110-001 --> 110-002 --> 210-001 --> 210-002 --> 301-001 --> 110-003
-        #    Assume that the all COMP 110 sections are in course site ID #8, 210 in #7, and 301 in #6.
-        #    Then, preferences_course_site_ids = [8, 8, 8, 7, 7, 6, 8]
-        #    So, preferences_course_site_ids_no_duplicates = [8, 7, 6]
-        #    Therefore, this is the user's preference order:
-        #    1. Sections in course site 8 (COMP 110s)
-        #    2. Sections in course site 7 (COMP 210s)
-        #    3. Sections in course site 6 (COMP 301)
-        applicant_preference_for_course = (
-            preferences_course_site_ids_no_duplicates.index(
-                self.course_site_id
-            )  # Find the min index.
-            # This case should never be reached, but it prevents an error if so.
-            if self.course_site_id in preferences_course_site_ids_no_duplicates
-            else -1
+        # Use the first selected section of this site, in the student's submitted order.
+        rank = next(
+            (
+                index
+                for index, section in enumerate(self.application.preferred_sections, 1)
+                if section.course_site_id == self.course_site_id
+            ),
+            None,
         )
-
         return ApplicationReviewOverview(
             id=self.id,
             application_id=self.application_id,
@@ -129,10 +110,10 @@ class ApplicationReviewEntity(EntityBase):
             status=self.status,
             preference=self.preference,
             notes=self.notes,
+            desired_level_id=self.desired_level_id,
             application=self.application.to_review_overview_model(),
             applicant_id=self.application.user_id,
-            applicant_course_ranking=applicant_preference_for_course
-            + 1,  # Increment since starting index is 0.
+            applicant_course_ranking=rank,
         )
 
     def to_csv_row(self) -> ApplicationReviewCsvRow:
@@ -164,7 +145,9 @@ class ApplicationReviewEntity(EntityBase):
             other_programs=self.application.other_programs,
             gpa=self.application.gpa,
             comp_gpa=self.application.comp_gpa,
-            comp_227=self.application.comp_227,
+            comp_227=self.application.comp_227.value
+            if self.application.comp_227
+            else None,
             intro_video_url=self.application.intro_video_url,
             prior_experience=self.application.prior_experience,
             service_experience=self.application.service_experience,

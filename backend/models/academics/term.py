@@ -17,5 +17,6 @@ class Term(TimeRange, BaseModel):
 
     id: str
     name: str
+    hiring_deadline: datetime | None = None
     applications_open: datetime | None = None
     applications_close: datetime | None = None

@@ -1,7 +1,83 @@
 <h2 mat-dialog-title>
   {{ data.review.application.applicant_name + "'s Application" }}
 </h2>
+<div class="level-picker">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Desired hiring level</mat-label>
+    <select
+      matNativeControl
+      aria-label="Desired hiring level"
+      [ngModel]="selectedLevel"
+      (ngModelChange)="setLevel($event)"
+      [disabled]="
+        data.viewOnly || savingLevel || !data.review.level_options.length
+      ">
+      @if (data.review.default_level_id === null) {
+        <option [ngValue]="null">No default level</option>
+      }
+      @for (level of data.review.level_options; track level.id) {
+        <option [ngValue]="level.id">
+          {{ level.title }} · {{ level.load | number: '1.1-2' }} load
+        </option>
+      }
+    </select>
+  </mat-form-field>
+  @if (levelError) {
+    <p role="alert">{{ levelError }}</p>
+  }
+</div>
 <mat-dialog-content>
+  <p mat-card-subtitle>Applicant Preferences</p>
+  @if (data.review.applicant_course_ranking; as rank) {
+    <p>
+      {{ data.review.application.applicant_name }} ranked this course
+      <strong>#{{ rank }}</strong
+      >.
+    </p>
+  } @else {
+    <p>This course is outside the student’s ranked selections.</p>
+  }
+  @if (higherSelections$) {
+    <section
+      class="higher-choices"
+      aria-label="Higher-ranked course selections">
+      <h3>Higher-ranked course selections</h3>
+      @if (higherSelections$ | async; as choices) {
+        @if (choices === 'unavailable') {
+          <p role="alert">
+            Could not load the higher-ranked course selections.
+          </p>
+        } @else {
+          <ol>
+            @for (choice of choices; track choice.section_id) {
+              <li [value]="choice.rank">
+                <strong>#{{ choice.rank }} · {{ choice.course }}</strong> ·
+                {{ choice.title }}
+                <div class="instructor-contacts">
+                  @for (instructor of choice.instructors; track $index) {
+                    @if (instructor.email) {
+                      <a [href]="'mailto:' + instructor.email"
+                        >{{ instructor.name }} ({{ instructor.email }})</a
+                      >
+                    } @else {
+                      <span>{{ instructor.name }}</span>
+                    }
+                  } @empty {
+                    <span>Instructor not listed</span>
+                  }
+                </div>
+              </li>
+            } @empty {
+              <li>No higher-ranked selections are on file.</li>
+            }
+          </ol>
+        }
+      } @else {
+        <p role="status">Loading course selections…</p>
+      }
+    </section>
+  }
+  <mat-divider />
   <p mat-card-subtitle>Applicant Profile</p>
   @if (data.review.application.type === 'new_uta') {
     <p>
@@ -88,18 +164,6 @@
     </p>
     <p>{{ data.review.application.additional_experience }}</p>
   }
-
-  <mat-divider />
-
-  <p mat-card-subtitle>Applicant Preferences</p>
-
-  <p>
-    {{ data.review.application.applicant_name }} ranked this course as their
-    <span class="text-badge primary-background"
-      >#{{ data.review.applicant_course_ranking }}</span
-    >
-    choice.
-  </p>
 
   <mat-divider />
 

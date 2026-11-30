@@ -1,3 +1,4 @@
+from backend.models.academics.hiring.offer_workflow import PendingTAOffer
 from backend.models.academics.section import Section
 from .application import Application
 from .permission import Permission
@@ -20,3 +21,9 @@ class UserDetails(User):
     permissions: list["Permission"] = []
     applications: list[Application] = []
     sections: list[Section] = []
+
+
+class ProfileDetails(UserDetails):
+    """Private fields included only when reading or updating one's own profile."""
+
+    pending_ta_offers: list[PendingTAOffer]

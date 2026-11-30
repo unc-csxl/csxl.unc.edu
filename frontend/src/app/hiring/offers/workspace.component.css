@@ -1,0 +1,159 @@
+.course-pane {
+  background: var(--hiring-surface);
+  padding: clamp(14px, 2vw, 26px);
+  width: 100%;
+  margin: 8px 0 18px;
+}
+.toolbar-actions,
+.preference-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.toolbar-actions a {
+  text-decoration: none;
+  margin: 0;
+}
+.filters {
+  gap: 16px;
+  margin: 12px 0;
+}
+.filter-label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 500;
+}
+.filter-label select {
+  width: auto;
+  min-width: 9rem;
+  border-radius: 22px;
+  padding: 8px 14px;
+}
+.filters input[type='search'] {
+  border-radius: 22px;
+  padding-inline: 15px;
+}
+.count {
+  font-size: 0.85rem;
+}
+.filter-count {
+  margin-inline-start: auto;
+}
+.roster-count {
+  text-align: right;
+  margin-top: 12px;
+}
+.assignment-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.assignment-table th,
+th,
+td {
+  font-size: 0.92rem;
+  vertical-align: middle;
+  padding: 12px 10px;
+}
+.assignment-table th {
+  font-size: 0.84rem;
+  white-space: nowrap;
+}
+td {
+  height: 54px;
+}
+.preferences {
+  margin-block-start: 16px;
+}
+.preferences h3 {
+  font-size: 1rem;
+}
+.preference {
+  border-radius: 7px;
+  font-size: 0.9rem;
+  min-height: 32px;
+  height: auto;
+  padding: 4px 10px;
+}
+.preference.assigned {
+  background: var(--hiring-secondary-container);
+  color: var(--hiring-on-secondary-container);
+  border-color: transparent;
+}
+.preferences .count {
+  margin-top: 8px;
+}
+@media (max-width: 700px) {
+  .course-pane,
+  .panel {
+    padding: 12px;
+  }
+  .assignment-table th,
+  td {
+    padding: 10px 8px;
+  }
+}
+
+.student-panel {
+  padding: 8px 4px 4px;
+}
+@media (max-width: 600px) {
+  .student-panel {
+    padding-inline: 0;
+  }
+}
+
+.identity-notice {
+  margin-block: 12px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--hiring-secondary-container);
+  color: var(--hiring-on-secondary-container);
+}
+.identity-notice p {
+  margin: 4px 0 0;
+}
+
+.history-row {
+  cursor: pointer;
+}
+.history-row:hover,
+.history-row:focus-within {
+  background: var(--hiring-surface-container-high);
+}
+.history-link {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--hiring-primary);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.assignment-table .assignment-group :is(th, td) {
+  height: auto;
+  padding: 6px 10px;
+  background: var(--hiring-surface-container-high);
+  color: var(--hiring-on-surface);
+  text-align: start;
+}
+.assignment-group h3 {
+  margin: 0;
+  font: var(--hiring-label-large) !important;
+}
+
+.stage-help {
+  border: 0;
+  font-family: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.stage-help:focus-visible {
+  outline: 2px solid var(--hiring-primary);
+  outline-offset: 2px;
+}

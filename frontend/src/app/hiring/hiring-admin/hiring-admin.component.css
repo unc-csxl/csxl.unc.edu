@@ -7,6 +7,16 @@
   margin-bottom: 32px !important;
 }
 
+.onboarding-entry.mat-mdc-card-outlined {
+  height: auto;
+  min-height: 0;
+  padding-bottom: 16px;
+}
+.onboarding-entry mat-card-header,
+.onboarding-entry .header-actions {
+  flex-wrap: wrap;
+}
+
 mat-card-header {
   flex-direction: row;
   align-items: center;
@@ -37,6 +47,11 @@ tr.example-detail-row {
 .example-element-detail {
   overflow: hidden;
   display: flex;
+}
+
+.example-element-detail > hiring-workspace {
+  flex: 1;
+  min-width: 0;
 }
 
 course-hiring-card {

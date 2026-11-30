@@ -1,0 +1,38 @@
+.status {
+  display: inline-block;
+  color-scheme: light dark;
+  white-space: nowrap;
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.4;
+  background: light-dark(#e8e6eb, #39373d);
+  color: light-dark(#49454f, #e7e1e8);
+}
+.status[data-state='Offer Open'],
+.status[data-state='Needs processing'] {
+  background: light-dark(#ffedba, #514019);
+  color: light-dark(#634700, #ffe19a);
+}
+.status[data-state='Student Accepted'] {
+  background: light-dark(#e2edfa, #293d54);
+  color: light-dark(#284c73, #d5e8ff);
+}
+.status[data-state='Awaiting I-9'] {
+  background: light-dark(#d2e5fa, #1c4065);
+  color: light-dark(#173f6a, #d2e8ff);
+}
+.status[data-state='Hiring Completed'],
+.status[data-state='Cleared to Work'],
+.status[data-state='Processed'] {
+  background: light-dark(#cdebd7, #204630);
+  color: light-dark(#164c2c, #c2f0d0);
+}
+.status[data-state='Student Declined'],
+.status[data-state='Offer Expired'],
+.status[data-state='Offer Withdrawn'],
+.status[data-state='Ended'] {
+  background: light-dark(#f9dfe1, #543038);
+  color: light-dark(#752938, #ffd9dd);
+}

@@ -42,3 +42,24 @@ mat-form-field.pos_number {
     margin-right: 32px !important;
   }
 }
+
+@media (max-width: 650px) {
+  .mat-mdc-card-outlined {
+    margin: 0 !important;
+  }
+  mat-card-header {
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: start;
+    padding-inline: 12px;
+  }
+  .header-actions {
+    margin-left: 0;
+  }
+  .term-selector {
+    margin-left: 0;
+  }
+  mat-card-content {
+    padding-inline: 8px;
+  }
+}

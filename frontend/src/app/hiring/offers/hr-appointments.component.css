@@ -1,0 +1,114 @@
+:host {
+  display: block;
+}
+.appointments {
+  padding: 12px 4px;
+}
+.toolbar,
+.results,
+.batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.toolbar {
+  margin-bottom: 12px;
+}
+.search-field {
+  width: min(20rem, 100%);
+}
+.toolbar mat-form-field,
+.filter-fields mat-form-field {
+  min-width: 0;
+  --mat-form-field-container-height: 44px;
+  --mat-form-field-container-vertical-padding: 10px;
+}
+.search-field input,
+.filter-fields select {
+  width: 100%;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 0;
+}
+.results {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+.active-filters {
+  display: block;
+  margin: -2px 0 12px;
+}
+.filter-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 16px 12px;
+  padding: 6px 0;
+}
+.filter-fields .full-row {
+  grid-column: 1 / -1;
+}
+.filter-fields select option {
+  background: Canvas;
+  color: CanvasText;
+}
+.reset-filters {
+  margin-inline-end: auto;
+}
+.batch {
+  padding: 6px 10px;
+  background: var(--hiring-secondary-container);
+  color: var(--hiring-on-secondary-container);
+  margin-bottom: 6px;
+  border-radius: 6px;
+}
+th {
+  position: sticky;
+  top: 0;
+  background: var(--hiring-surface-container-high);
+  font-weight: 550;
+  font-size: 0.84rem;
+  white-space: nowrap;
+  padding: 9px 6px;
+}
+@media (max-width: 650px) {
+  .toolbar {
+    gap: 6px 10px;
+  }
+  .search-field {
+    flex: 1;
+    min-width: 0;
+  }
+  .results {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .scroll {
+    max-width: 100%;
+    overflow: visible;
+  }
+  table {
+    display: block;
+  }
+  .scroll {
+    overflow: visible;
+  }
+  thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 460px) {
+  .filter-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}

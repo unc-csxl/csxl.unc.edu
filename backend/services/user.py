@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from ..database import db_session
 from ..models import User, UserDetails, Paginated, PaginationParams, PublicUser
+from ..models.user_details import ProfileDetails
 from ..entities import UserEntity
 from .exceptions import ResourceNotFoundException, UserIdentityConflictException
 from .permission import PermissionService
@@ -26,7 +27,7 @@ class UserService:
         self,
         session: Session = Depends(db_session),
         permission: PermissionService = Depends(),
-    ):
+    ) -> None:
         """Initialize the User Service."""
         self._session = session
         self._permission = permission
@@ -72,6 +73,18 @@ class UserService:
             user_fields["permissions"] = self._permission.get_permissions(user)
             user_details = UserDetails(**user_fields)
             return user_details
+
+    def get_profile(self, pid: int) -> ProfileDetails | None:
+        """Read the signed-in user's profile and open TA offer notices together."""
+        from .academics.offer_records import pending_notices
+
+        user = self.get(pid)
+        if user is None:
+            return None
+        return ProfileDetails(
+            **user.model_dump(),
+            pending_ta_offers=pending_notices(self._session, user.id),
+        )
 
     def get_by_id(self, id: int) -> User:
         """Get a User by their id.
@@ -201,7 +214,7 @@ class UserService:
 
         statement = statement.offset(offset).limit(limit)
 
-        length = self._session.execute(length_statement).scalar()
+        length = self._session.execute(length_statement).scalar_one()
         entities = self._session.execute(statement).scalars()
 
         return Paginated(
@@ -250,6 +263,8 @@ class UserService:
         if subject != user:
             self._permission.enforce(subject, "user.update", f"user/{user.id}")
         entity = self._session.get(UserEntity, user.id)
+        if entity is None:
+            raise ResourceNotFoundException(f"User with {user.id} not found")
         entity.update(user)
         self._session.commit()
         return entity.to_model()

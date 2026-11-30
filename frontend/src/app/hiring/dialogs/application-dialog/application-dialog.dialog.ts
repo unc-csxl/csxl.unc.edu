@@ -10,12 +10,12 @@ import { Component, Inject, OnDestroy, OnInit } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import {
   ApplicationReviewOverview,
-  ApplicationReviewStatus,
+  HigherRankedSelection,
   HiringStatus
 } from '../../hiring.models';
 import { FormControl } from '@angular/forms';
 import { HiringService } from '../../hiring.service';
-import { Subscription, debounce, debounceTime, interval, timer } from 'rxjs';
+import { Observable, Subscription, catchError, debounceTime, of } from 'rxjs';
 
 export interface ApplicationDialogData {
   courseSiteId: number;
@@ -32,7 +32,11 @@ export interface ApplicationDialogData {
 })
 export class ApplicationDialog implements OnInit, OnDestroy {
   notes = new FormControl('');
-  notesSubcription!: Subscription;
+  private notesSubscription?: Subscription;
+  savingLevel = false;
+  levelError = '';
+  higherSelections$?: Observable<HigherRankedSelection[] | 'unavailable'>;
+  selectedLevel: number | null;
 
   constructor(
     protected hiringService: HiringService,
@@ -40,12 +44,20 @@ export class ApplicationDialog implements OnInit, OnDestroy {
     @Inject(MAT_DIALOG_DATA) public data: ApplicationDialogData
   ) {
     this.notes.setValue(data.review.notes);
+    this.selectedLevel =
+      data.review.desired_level_id ?? data.review.default_level_id;
   }
 
   /** Save the notes data as the user types, with a debounce of 200ms. */
   ngOnInit(): void {
+    const review = this.data.review;
+    if (review.id !== null && (review.applicant_course_ranking ?? 0) > 1) {
+      this.higherSelections$ = this.hiringService
+        .getHigherRankedSelections(this.data.courseSiteId, review.id)
+        .pipe(catchError(() => of('unavailable' as const)));
+    }
     if (!this.data.viewOnly) {
-      this.notesSubcription = this.notesSubcription = this.notes.valueChanges
+      this.notesSubscription = this.notes.valueChanges
         .pipe(debounceTime(200))
         .subscribe((_) => {
           this.saveData();
@@ -55,7 +67,32 @@ export class ApplicationDialog implements OnInit, OnDestroy {
 
   /** Unsubsribe from the notes subscription when the page is closed. */
   ngOnDestroy(): void {
-    this.notesSubcription.unsubscribe();
+    this.notesSubscription?.unsubscribe();
+  }
+
+  setLevel(levelId: number | null) {
+    const review = this.data.review;
+    if (this.data.viewOnly || review.id === null || this.savingLevel) return;
+    this.savingLevel = true;
+    this.dialogRef.disableClose = true;
+    this.levelError = '';
+    this.selectedLevel = levelId;
+    this.hiringService
+      .setDesiredLevel(this.data.courseSiteId, review.id, levelId)
+      .subscribe({
+        next: ({ desired_level_id }) => {
+          review.desired_level_id = desired_level_id;
+          this.selectedLevel = desired_level_id ?? review.default_level_id;
+          this.savingLevel = this.dialogRef.disableClose = false;
+        },
+        error: (err) => {
+          this.selectedLevel =
+            review.desired_level_id ?? review.default_level_id;
+          this.levelError =
+            err.error?.detail || 'Could not save the desired hiring level.';
+          this.savingLevel = this.dialogRef.disableClose = false;
+        }
+      });
   }
 
   youtubeVideoId(): string | undefined {
@@ -64,19 +101,14 @@ export class ApplicationDialog implements OnInit, OnDestroy {
   }
 
   saveData() {
-    // Replace the current review based on its place in the hiring status.
-    if (this.data.review.status == ApplicationReviewStatus.NOT_PREFERRED) {
-      this.data.status!.not_preferred[this.data.review.preference].notes =
-        this.notes.value ?? '';
-    }
-    if (this.data.review.status == ApplicationReviewStatus.NOT_PROCESSED) {
-      this.data.status!.not_processed[this.data.review.preference].notes =
-        this.notes.value ?? '';
-    }
-    if (this.data.review.status == ApplicationReviewStatus.PREFERRED) {
-      this.data.status!.preferred[this.data.review.preference].notes =
-        this.notes.value ?? '';
-    }
+    const status = this.data.status!;
+    const entry = [
+      ...status.not_preferred,
+      ...status.not_processed,
+      ...status.preferred
+    ].find((review) => review.id === this.data.review.id);
+    if (!entry) return;
+    entry.notes = this.notes.value ?? '';
 
     // Persist the data
     this.hiringService

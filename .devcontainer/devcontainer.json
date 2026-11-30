@@ -43,13 +43,7 @@
                     "/backend/"
                 ],
                 "python.testing.pytestEnabled": true,
-                "python.testing.unittestEnabled": false,
-                "python.analysis.diagnosticSeverityOverrides": {
-                    "reportMissingParameterType": "error",
-                    "reportGeneralTypeIssues": "error",
-                    "reportDeprecated": "error",
-                    "reportImportCycles": "error"
-                }
+                "python.testing.unittestEnabled": false
             }
         }
     }

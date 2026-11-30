@@ -98,6 +98,28 @@
   </mat-card-actions>
 </mat-pane>
 
+@if (offerSummary$ | async; as offers) {
+  @if (offers.pending + offers.historical > 0) {
+    <mat-pane aria-label="My TA offers">
+      <mat-card-header
+        ><mat-card-title>My TA offers</mat-card-title></mat-card-header
+      >
+      <mat-card-content>
+        <p>
+          {{ offers.pending }} awaiting your response ·
+          {{ offers.historical }} historical
+          {{ offers.historical === 1 ? 'offer' : 'offers' }}
+        </p>
+      </mat-card-content>
+      <mat-card-actions
+        ><a mat-stroked-button routerLink="/profile/ta-offers"
+          >View TA offers</a
+        ></mat-card-actions
+      >
+    </mat-pane>
+  }
+}
+
 <mat-pane>
   <mat-card-header>
     <mat-card-subtitle class="my-1!">Profile Actions</mat-card-subtitle>

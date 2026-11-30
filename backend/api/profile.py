@@ -3,9 +3,11 @@
 This API is used to retrieve and update a user's profile."""
 
 from fastapi import APIRouter, Depends
+
+from ..models.user_details import ProfileDetails
 from .authentication import authenticated_pid
 from ..services import UserService
-from ..models import UserDetails, User, UnregisteredUser, ProfileForm
+from ..models import User, UnregisteredUser, ProfileForm
 
 __authors__ = ["Kris Jordan"]
 __copyright__ = "Copyright 2023"
@@ -22,30 +24,30 @@ PID = 0
 ONYEN = 1
 
 
-@api.get("", response_model=UserDetails | UnregisteredUser, tags=["Profile"])
+@api.get("", response_model=ProfileDetails | UnregisteredUser, tags=["Profile"])
 def read_profile(
     pid_onyen: tuple[int, str] = Depends(authenticated_pid),
     user_svc: UserService = Depends(),
-):
+) -> ProfileDetails | UnregisteredUser:
     """Retrieve a user's profile. If the user does not exist, return a NewUser.
 
     To handle new users, we rely only on the authenticated_pid dependency rather than
     registered_user.
     """
     pid, onyen = pid_onyen
-    user = user_svc.get(pid)
+    user = user_svc.get_profile(pid)
     if user:
         return user
     else:
         return UnregisteredUser(pid=pid, onyen=onyen)
 
 
-@api.put("", response_model=UserDetails, tags=["Profile"])
+@api.put("", response_model=ProfileDetails, tags=["Profile"])
 def update_profile(
     profile: ProfileForm,
     pid_onyen: tuple[int, str] = Depends(authenticated_pid),
     user_svc: UserService = Depends(),
-):
+) -> ProfileDetails:
     """Update a user's profile. If the user does not exist, create a new user.
 
     Since the user is authenticated, we can trust the pid and onyen. However,
@@ -83,7 +85,7 @@ def update_profile(
         user.website = profile.website
         user = user_svc.update(user, user)
 
-    user_details = user_svc.get(user.pid)
+    user_details = user_svc.get_profile(user.pid)
     if user_details:
         return user_details
     else:

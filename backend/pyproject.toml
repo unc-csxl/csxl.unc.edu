@@ -18,6 +18,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "honcho>=2.0.0,<3",
+    "pypdf>=6,<8",
     "pytest>=9.1.1,<10",
     "pytest-cov>=7.1.0,<8",
     "ruff>=0.17.1,<0.18",

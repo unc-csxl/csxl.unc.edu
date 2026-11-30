@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,6 +27,7 @@ jobs:
           comment-summary-in-pr: never
 
   backend-lint:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
@@ -53,6 +55,7 @@ jobs:
         run: uv run --project backend honcho check
 
   frontend-lint:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
@@ -90,6 +93,7 @@ jobs:
         run: pnpm audit --audit-level high
 
   backend-tests:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     services:
@@ -141,11 +145,30 @@ jobs:
         run: uv run --project backend pytest backend/test
 
   frontend-build:
-    runs-on: ubuntu-latest
+    # Playwright 1.59 provides a Chromium build for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          # Fetch PR history for the merge base, deferring historical file contents.
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+
+      - name: Select hiring guide E2Es
+        id: hiring
+        if: github.event_name != 'push'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          run=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+             bash .github/scripts/hiring-e2e-diff.sh "$PR_BASE" "$PR_HEAD"; then
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -167,7 +190,33 @@ jobs:
         working-directory: frontend
         run: pnpm exec ng build --configuration production --output-path /tmp/csxl-ci-build
 
+      - name: Set up Python for hiring stories
+        if: steps.hiring.outputs.run == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+
+      - name: Set up uv
+        if: steps.hiring.outputs.run == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.1"
+          enable-cache: true
+
+      - name: Install hiring story runtime
+        if: steps.hiring.outputs.run == 'true'
+        run: |
+          uv sync --project backend --locked --group dev
+          sudo apt-get update
+          sudo apt-get install -y postgresql
+          pnpm --dir frontend exec playwright install --with-deps chromium
+
+      - name: Run multi-actor hiring stories against the production build
+        if: steps.hiring.outputs.run == 'true'
+        run: uv run --project backend python -m backend.test.hiring_stories.run --build /tmp/csxl-ci-build/browser --no-pdfs
+
   production-image:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
