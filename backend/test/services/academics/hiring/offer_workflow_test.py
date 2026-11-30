@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session
 from backend.entities import (
     ApplicationReviewEntity,
     HiringAssignmentEntity,
-    HiringCycleEntity,
     HiringEventEntity,
     HiringLevelEntity,
     HRChangeEntity,
@@ -28,6 +27,10 @@ from backend.entities import (
     TermI9Entity,
     UserEntity,
 )
+from backend.entities.academics import SectionEntity, TermEntity
+from backend.entities.application_entity import ApplicationEntity
+from backend.entities.section_application_table import section_application_table
+from backend.models.academics.hiring.application_review import ApplicationReviewStatus
 from backend.migrations.versions import (
     a27c20261130_term_offer_settings as term_migration,
     f32720261128_spring_2027_ta_hiring as hiring_migration,
@@ -38,6 +41,7 @@ from backend.models.academics.hiring.hiring_level import (
 from backend.models.academics.hiring.offer_workflow import (
     Action,
     CaseAction,
+    Command,
     Decision,
     NewDraft,
     ReleaseDrafts,
@@ -49,7 +53,7 @@ from backend.services.academics import offer_records
 from backend.services.academics.hiring import HiringService
 from backend.services.academics.offer_workflow import OfferWorkflow
 from backend.services.permission import PermissionService
-from backend.test.hiring_stories.seed import actors, terms
+from backend.test.hiring_stories.seed import actors, enable_offers, terms
 
 START = datetime(2026, 12, 7, 15, tzinfo=timezone.utc)
 CUTOFF = datetime(2026, 12, 12, 5, tzinfo=timezone.utc)
@@ -59,8 +63,7 @@ CUTOFF = datetime(2026, 12, 12, 5, tzinfo=timezone.utc)
 def flow(session: Session, monkeypatch: pytest.MonkeyPatch) -> OfferWorkflow:
     monkeypatch.setattr(offer_records, "now", lambda: START)
     terms(session)
-    session.flush()
-    session.add(HiringCycleEntity(term_id="27S", default_deadline=CUTOFF))
+    enable_offers(session, "27S", CUTOFF)
     for hours, pay, credit in [(10, 2000, False), (5, 1000, False), (5, 0, True)]:
         session.add(
             HiringLevelEntity(
@@ -136,11 +139,124 @@ def answer(
     )
 
 
+def test_automatic_assignment_fills_coverage_in_order_and_resolves_conflicts(
+    flow: OfferWorkflow,
+) -> None:
+    db = flow.db
+    lead = user(flow, 1)
+    sections: dict[int, SectionEntity] = {}
+    for section in db.scalars(
+        select(SectionEntity)
+        .where(SectionEntity.term_id == "27S")
+        .order_by(SectionEntity.id)
+    ):
+        sections.setdefault(section.course_site_id, section)
+        section.enrolled = {1: 15, 2: 15, 3: 12, 4: 30, 6: 30}.get(
+            section.course_site_id, 0
+        )
+    credit = db.get_one(HiringLevelEntity, 3)
+    credit.load = 0
+    db.commit()
+    # Course 1 has two sections and one open appointment, leaving 0.25 coverage.
+    open_id = issue(flow, site=1, student=8)
+    declined_id = issue(flow, site=4, student=36)
+    answer(flow, declined_id, "Decline")
+
+    def applicant(
+        student: int,
+        choices: list[tuple[int, int, int | None]],
+        program: str | None = None,
+    ) -> None:
+        app = ApplicationEntity(
+            user_id=student,
+            term_id="27S",
+            type="gta" if program else "new_uta",
+            program_pursued=program,
+        )
+        db.add(app)
+        db.flush()
+        for student_rank, (site, instructor_rank, desired_level) in enumerate(choices):
+            db.execute(
+                section_application_table.insert().values(
+                    application_id=app.id,
+                    section_id=sections[site].id,
+                    preference=student_rank,
+                )
+            )
+            db.add(
+                ApplicationReviewEntity(
+                    application=app,
+                    course_site_id=site,
+                    status=ApplicationReviewStatus.PREFERRED,
+                    preference=instructor_rank,
+                    desired_level_id=desired_level,
+                    notes="",
+                )
+            )
+
+    applicant(7, [(2, 0, 2), (1, 0, None)])  # Maya prefers the half-load in course 2.
+    applicant(32, [(1, 1, None)])  # Pat takes the space Maya freed in course 1.
+    applicant(9, [(2, 1, 2)])
+    applicant(33, [(3, 0, None)])  # A full UTA cannot fit 0.2 coverage.
+    applicant(34, [(3, 1, 2)])  # A half UTA cannot jump that applicant.
+    applicant(8, [(4, 0, None)])  # Already reserved in course 1.
+    applicant(36, [(4, 1, None)])  # Previously declined this course.
+    applicant(31, [(4, 2, 3)])  # Zero paid load, positive course budget.
+    applicant(39, [(5, 0, 3)])  # Course 5 has no coverage available.
+    half_ms = db.scalars(
+        select(HiringLevelEntity).where(HiringLevelEntity.title == "0.5 MS TA")
+    ).one()
+    applicant(37, [(6, 0, half_ms.id)], "MS")
+    applicant(35, [(6, 1, None)], "PHD")
+    db.commit()
+    preview = flow.preview_automatic_assignment(lead, "27S")
+    assert [
+        (r["user_id"], r["course_site_id"], r["level_id"]) for r in preview["drafts"]
+    ] == [(32, 1, 1), (7, 2, 2), (9, 2, 2), (31, 4, 3), (37, 6, half_ms.id)]
+    term_jobs = (
+        select(func.count())
+        .select_from(HiringAssignmentEntity)
+        .where(HiringAssignmentEntity.term_id == "27S")
+    )
+    assert db.scalar(term_jobs) == 2
+    cmd = Command(command_key=uuid4())
+    assert flow.apply_automatic_assignment(lead, "27S", cmd) == preview
+    assert flow.apply_automatic_assignment(lead, "27S", cmd) == preview
+    assert flow.apply_automatic_assignment(
+        lead, "27S", Command(command_key=uuid4())
+    ) == {"drafts": []}
+    assert db.scalar(term_jobs) == 7
+    assert db.scalar(select(func.count()).select_from(IssuedOfferEntity)) == 2
+    assert (
+        db.get_one(HiringAssignmentEntity, open_id).status == offer_records.Status.SENT
+    )
+    assert (
+        db.get_one(HiringAssignmentEntity, declined_id).status
+        == offer_records.Status.DECLINED
+    )
+    rows = db.scalars(
+        select(HiringAssignmentEntity).where(
+            HiringAssignmentEntity.status == offer_records.Status.DRAFT
+        )
+    ).all()
+    assert {r.application_review_id for r in rows} == {
+        d["application_review_id"] for d in preview["drafts"]
+    }
+    sites = (
+        HiringService(db, flow.permissions).get_hiring_admin_overview(lead, "27S").sites
+    )
+    assert {
+        s.course_site_id: s.coverage
+        for s in sites
+        if s.course_site_id in (1, 2, 3, 4, 6)
+    } == {1: 0, 2: 0, 3: 0.2, 4: 0.5, 6: 0}
+
+
 def test_release_drafts_is_term_scoped_versioned_and_replayable(
     flow: OfferWorkflow,
 ) -> None:
     lead = user(flow, 1)
-    flow.db.add(HiringCycleEntity(term_id="26F", default_deadline=CUTOFF))
+    enable_offers(flow.db, "26F", CUTOFF)
     flow.db.commit()
     other_term = create(flow, site=20, term="26F")
     opened = issue(flow)
@@ -559,7 +675,7 @@ def test_acceptance_order_against_verification_determines_hiring_approval(
 def test_in_progress_i9_scope_and_persistence_after_first_job_ends(
     flow: OfferWorkflow,
 ) -> None:
-    flow.db.add(HiringCycleEntity(term_id="26F", default_deadline=CUTOFF))
+    enable_offers(flow.db, "26F", CUTOFF)
     prior = issue(flow, site=20, term="26F")
     source, current, future, ended = [issue(flow, site=i) for i in (1, 2, 3, 4)]
     waived = issue(flow, site=5, student=9)
@@ -622,6 +738,55 @@ def run_migration(session: Session, operation: Callable[[], None]) -> None:
         operation()
 
 
+def test_term_migration_round_trips_workflow_and_deadlines(flow: OfferWorkflow) -> None:
+    db = flow.db
+    run_migration(db, term_migration.downgrade)
+    # A second enabled term has its own deadline with a non-UTC offset.
+    db.execute(
+        text("""INSERT INTO academics__term(id, name, start, "end")
+                       VALUES ('28S', 'Spring 2028', '2028-01-05', '2028-05-03')""")
+    )
+    deadline = datetime.fromisoformat("2027-11-08T17:30:00-05:00")
+    db.execute(
+        text("""INSERT INTO academics__hiring__cycle(term_id, default_deadline)
+                       VALUES ('28S', :deadline)"""),
+        {"deadline": deadline},
+    )
+    run_migration(db, term_migration.upgrade)
+    db.expire_all()
+    assert db.scalar(text("SELECT to_regclass('academics__hiring__cycle')")) is None
+    assert [
+        (t.id, t.hiring_offers_enabled, t.hiring_deadline)
+        for t in db.scalars(select(TermEntity).order_by(TermEntity.id))
+    ] == [("26F", False, None), ("27S", True, CUTOFF), ("28S", True, deadline)]
+
+    # Inserts outside the API receive the new-term default too.
+    db.execute(
+        text("""INSERT INTO academics__term(id, name, start, "end")
+                       VALUES ('28F', 'Fall 2028', '2028-08-15', '2028-12-05')""")
+    )
+    future = db.get_one(TermEntity, "28F")
+    assert future.hiring_offers_enabled and future.hiring_deadline is None
+    with (
+        pytest.raises(DBAPIError, match="Set a default offer deadline"),
+        db.begin_nested(),
+    ):
+        run_migration(db, term_migration.downgrade)
+    assert db.scalar(text("SELECT to_regclass('academics__hiring__cycle')")) is None
+    future.hiring_deadline = CUTOFF
+    db.flush()
+    run_migration(db, term_migration.downgrade)
+    assert db.execute(
+        text("""SELECT term_id, default_deadline FROM academics__hiring__cycle
+                              ORDER BY term_id""")
+    ).all() == [
+        ("27S", CUTOFF),
+        ("28F", CUTOFF),
+        ("28S", deadline),
+    ]
+    run_migration(db, term_migration.upgrade)
+
+
 def test_migration_preserves_historical_rates_assignments_and_reviews(
     flow: OfferWorkflow,
 ) -> None:
@@ -646,6 +811,7 @@ def test_migration_preserves_historical_rates_assignments_and_reviews(
         ]
     )
     db.commit()
+    run_migration(db, term_migration.downgrade)
     run_migration(db, hiring_migration.downgrade)
     assert (
         db.scalar(text("SELECT enum_range(NULL::hiringassignmentstatus)::text"))
@@ -653,7 +819,7 @@ def test_migration_preserves_historical_rates_assignments_and_reviews(
     )
     assert db.scalar(text("SELECT to_regclass('academics__hiring__offer')")) is None
     run_migration(db, hiring_migration.upgrade)
-    db.commit()
+    db.expire_all()
 
     levels = {row.title: row for row in db.scalars(select(HiringLevelEntity))}
     assert {
@@ -672,7 +838,14 @@ def test_migration_preserves_historical_rates_assignments_and_reviews(
     }
     assert levels["Other paid"].catalog == levels["Other credit"].catalog == "all"
     assert not levels["Other credit"].is_active
-    assert db.get_one(HiringCycleEntity, "27S").default_deadline == CUTOFF
+    assert (
+        db.scalar(
+            text(
+                "SELECT default_deadline FROM academics__hiring__cycle WHERE term_id = '27S'"
+            )
+        )
+        == CUTOFF
+    )
     prior = db.scalars(select(HiringAssignmentEntity)).one()
     assert (
         prior.term_id,
@@ -688,6 +861,7 @@ def test_migration_preserves_historical_rates_assignments_and_reviews(
 
 def test_migration_refuses_a_prelaunch_spring_placement(flow: OfferWorkflow) -> None:
     db = flow.db
+    run_migration(db, term_migration.downgrade)
     run_migration(db, hiring_migration.downgrade)
     db.execute(
         text("""
@@ -714,9 +888,10 @@ def test_migration_refuses_a_prelaunch_spring_placement(flow: OfferWorkflow) -> 
 
 
 def test_migration_can_precede_the_spring_term(session: Session) -> None:
+    run_migration(session, term_migration.downgrade)
     run_migration(session, hiring_migration.downgrade)
     run_migration(session, hiring_migration.upgrade)
-    assert session.scalar(select(func.count(HiringCycleEntity.term_id))) == 0
+    assert session.scalar(text("SELECT count(*) FROM academics__hiring__cycle")) == 0
     assert session.scalar(select(func.count(HiringLevelEntity.id))) == 3
 
 
@@ -836,6 +1011,7 @@ def test_downgrade_refuses_to_discard_decisions_and_open_offers(
         pytest.raises(DBAPIError, match="Archive hiring workflow records"),
         flow.db.begin_nested(),
     ):
+        run_migration(flow.db, term_migration.downgrade)
         run_migration(flow.db, hiring_migration.downgrade)
     flow.db.expire_all()
     for receipt in (signed, refused):
@@ -1208,7 +1384,7 @@ def test_profile_counts_appointments_across_terms_and_revisions(
 ) -> None:
     from backend.api.academics.hiring_offers import mine, my_offer_summary
 
-    flow.db.add(HiringCycleEntity(term_id="26F", default_deadline=CUTOFF))
+    enable_offers(flow.db, "26F", CUTOFF)
     flow.db.commit()
     fall = flow.create(
         user(flow, 1),
@@ -1835,6 +2011,7 @@ def test_consolidation_preserves_issued_terms_and_original_course_credit(
     receipt = answer(flow, issue(flow))
     terms = receipt["terms"].copy()
     for _ in range(2):
+        run_migration(db, term_migration.downgrade)
         run_migration(db, term_migration.upgrade)
         db.commit()
     assert db.get(HiringLevelEntity, original_id) is None

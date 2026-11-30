@@ -18,6 +18,7 @@ from backend.entities.academics import (
     CourseEntity,
     SectionEntity,
     SectionMemberEntity,
+    TermEntity,
 )
 from backend.entities.office_hours import CourseSiteEntity
 from backend.models.roster_role import RosterRole
@@ -30,11 +31,19 @@ from backend.models.academics.hiring.hiring_assignment import (
 
 
 def terms(db: Session) -> None:
+    """Create the two historical terms as they existed before individual offers."""
     db.execute(
-        text("""INSERT INTO academics__term(id,name,start,"end",applications_open,applications_close) VALUES
-        ('26F','Fall 2026','2026-08-15','2026-12-05','2026-04-01','2026-04-30'),
-        ('27S','Spring 2027','2027-01-06','2027-05-08','2026-11-10','2026-12-05')""")
+        text("""INSERT INTO academics__term(id,name,start,"end",applications_open,applications_close,hiring_offers_enabled) VALUES
+        ('26F','Fall 2026','2026-08-15','2026-12-05','2026-04-01','2026-04-30',false),
+        ('27S','Spring 2027','2027-01-06','2027-05-08','2026-11-10','2026-12-05',false)""")
     )
+
+
+def enable_offers(db: Session, term_id: str, deadline: datetime) -> None:
+    """Set up an offer-enabled term for an individual service or API test."""
+    term = db.get_one(TermEntity, term_id)
+    term.hiring_offers_enabled = True
+    term.hiring_deadline = deadline
 
 
 def actors(db: Session) -> None:
@@ -193,11 +202,14 @@ def actors(db: Session) -> None:
 
 
 def verify(db: Session) -> None:
-    from backend.entities import HiringCycleEntity
     from backend.entities.section_application_table import section_application_table
 
-    assert db.get(HiringCycleEntity, "27S")
-    assert not db.get(HiringCycleEntity, "26F")
+    spring, fall = (db.get_one(TermEntity, id) for id in ("27S", "26F"))
+    assert (
+        spring.hiring_offers_enabled
+        and spring.hiring_deadline == datetime.fromisoformat("2026-12-12T05:00:00Z")
+    )
+    assert not fall.hiring_offers_enabled and fall.hiring_deadline is None
     assert not db.scalar(
         select(HiringAssignmentEntity.id).where(HiringAssignmentEntity.term_id == "27S")
     )

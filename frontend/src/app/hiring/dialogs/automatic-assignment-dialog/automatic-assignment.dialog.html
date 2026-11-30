@@ -1,0 +1,78 @@
+<h2 mat-dialog-title>
+  {{ saved() ? 'Automatic Assignment results' : 'Automatic Assignment' }}
+</h2>
+<mat-dialog-content>
+  <p>{{ term.name }}</p>
+  @if (!saved()) {
+    <p>
+      Fill remaining course coverage with draft assignments in instructor
+      preference order, using the selected hiring levels. When courses select
+      the same student, the student’s course preference decides.
+    </p>
+  }
+  @if (drafts(); as rows) {
+    @if (rows.length) {
+      <h3 class="title-medium" role="status">
+        {{ rows.length }} draft
+        {{ rows.length === 1 ? 'assignment' : 'assignments' }}
+        {{ saved() ? 'created' : 'proposed' }} across {{ courseCount() }}
+        {{ courseCount() === 1 ? 'course' : 'courses' }}
+      </h3>
+      <div class="overflow-x-auto">
+        <table
+          class="w-full text-left"
+          aria-label="Automatic assignment selections">
+          <thead>
+            <tr>
+              <th scope="col" class="p-2">Course</th>
+              <th scope="col" class="p-2">Student</th>
+              <th scope="col" class="p-2">Hiring level</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (draft of rows; track draft.application_review_id) {
+              <tr>
+                <td class="p-2">{{ draft.course }}</td>
+                <td class="p-2">{{ draft.student }}</td>
+                <td class="p-2">{{ draft.level }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p>
+        {{
+          saved()
+            ? 'The drafts are ready for coordinator review.'
+            : 'Students will see an offer only after a coordinator releases it.'
+        }}
+      </p>
+    } @else {
+      <p role="status">
+        {{
+          saved()
+            ? 'Created 0 draft assignments.'
+            : 'No draft assignments are available.'
+        }}
+        No unassigned preferred selections fit the remaining course coverage.
+      </p>
+    }
+  } @else if (!error()) {
+    <p role="status">Checking preferences and course coverage…</p>
+  }
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button mat-dialog-close [disabled]="busy()">
+    {{ !saved() && drafts()?.length ? 'Cancel' : 'Close' }}
+  </button>
+  @if (!saved() && drafts()?.length) {
+    <button mat-flat-button [disabled]="busy()" (click)="confirm()">
+      Create drafts
+    </button>
+  } @else if (error() && !drafts()) {
+    <button mat-button (click)="preview()">Retry</button>
+  }
+</mat-dialog-actions>

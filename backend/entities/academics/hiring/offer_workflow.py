@@ -1,4 +1,4 @@
-"""Persistent terms, receipts and payroll instructions for an enabled hiring cycle."""
+"""Persistent offer terms, receipts and payroll instructions."""
 
 from datetime import date, datetime
 from typing import TYPE_CHECKING
@@ -16,14 +16,6 @@ ASSIGNMENT = "academics__hiring__assignment.id"
 OFFER = "academics__hiring__offer.id"
 EVENT = "academics__hiring__event.id"
 INSTANT = DateTime(timezone=True)
-
-
-class HiringCycleEntity(EntityBase):
-    __tablename__ = "academics__hiring__cycle"
-    term_id: Mapped[str] = mapped_column(
-        ForeignKey("academics__term.id"), primary_key=True
-    )
-    default_deadline: Mapped[datetime | None] = mapped_column(INSTANT)
 
 
 class IssuedOfferEntity(EntityBase):

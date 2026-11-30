@@ -247,6 +247,11 @@ const books = [
         from(27, 'Read the coordinator’s grouped assignments')
       ),
       chapter(
+        'Preview and create automatic assignments',
+        'Cece checks which preferred applicants fit the remaining course coverage and confirms the private drafts.',
+        40
+      ),
+      chapter(
         'Draft a direct assignment for an existing user',
         'Sam has a CSXL account and did not apply. Montek starts from COMP 301, looks up the PID, and reserves a PhD appointment.',
         from(

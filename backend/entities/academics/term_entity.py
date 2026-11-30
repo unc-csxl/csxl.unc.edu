@@ -1,13 +1,12 @@
 """Definition of SQLAlchemy table-backed object mapping entity for Terms."""
 
 from typing import TYPE_CHECKING, Self
-from sqlalchemy import String, DateTime
+from sqlalchemy import CheckConstraint, DateTime, String, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ..entity_base import EntityBase
 from datetime import datetime
 from ...models.academics.term import Term
 from ...models.academics.term_details import TermDetails
-from .hiring.offer_workflow import HiringCycleEntity
 
 if TYPE_CHECKING:
     from ..application_entity import ApplicationEntity
@@ -25,6 +24,12 @@ class TermEntity(EntityBase):
 
     # Name for the term table in the PostgreSQL database
     __tablename__ = "academics__term"
+    __table_args__ = (
+        CheckConstraint(
+            "hiring_offers_enabled OR hiring_deadline IS NULL",
+            name="term_hiring_deadline_requires_offers",
+        ),
+    )
 
     # Term properties (columns in the database table)
 
@@ -43,6 +48,8 @@ class TermEntity(EntityBase):
     applications_open: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Ending date for the application period
     applications_close: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    hiring_offers_enabled: Mapped[bool] = mapped_column(server_default=true())
+    hiring_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # NOTE: This field establishes a one-to-many relationship between the term and section tables.
     course_sections: Mapped[list["SectionEntity"]] = relationship(
@@ -66,10 +73,6 @@ class TermEntity(EntityBase):
         back_populates="term", cascade="all, delete"
     )
 
-    hiring_cycle: Mapped[HiringCycleEntity | None] = relationship(
-        lazy="selectin", cascade="all, delete-orphan", single_parent=True
-    )
-
     @classmethod
     def from_model(cls, model: Term) -> Self:
         """
@@ -83,7 +86,8 @@ class TermEntity(EntityBase):
         return cls(
             id=model.id,
             name=model.name,
-            hiring_cycle=HiringCycleEntity(default_deadline=model.hiring_deadline)
+            hiring_offers_enabled=model.hiring_offers_enabled,
+            hiring_deadline=model.hiring_deadline
             if model.hiring_offers_enabled
             else None,
             start=model.start,
@@ -102,10 +106,8 @@ class TermEntity(EntityBase):
         return Term(
             id=self.id,
             name=self.name,
-            hiring_offers_enabled=self.hiring_cycle is not None,
-            hiring_deadline=self.hiring_cycle.default_deadline
-            if self.hiring_cycle
-            else None,
+            hiring_offers_enabled=self.hiring_offers_enabled,
+            hiring_deadline=self.hiring_deadline,
             start=self.start,
             end=self.end,
             applications_open=self.applications_open,

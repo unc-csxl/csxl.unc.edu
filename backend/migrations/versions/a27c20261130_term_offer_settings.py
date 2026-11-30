@@ -1,4 +1,4 @@
-"""Share identical UTA levels and allow offer-enabled terms without a default deadline."""
+"""Move individual-offer settings onto academic terms and consolidate duplicate UTA levels."""
 
 from alembic import op
 import sqlalchemy as sa
@@ -98,17 +98,68 @@ END $$;
 
 
 def upgrade() -> None:
+    # Existing terms use individual offers exactly when they have a cycle row.
+    # Once backfilled, future terms default to individual offers.
+    op.add_column(
+        "academics__term",
+        sa.Column(
+            "hiring_offers_enabled",
+            sa.Boolean(),
+            nullable=False,
+            server_default=sa.false(),
+        ),
+    )
+    op.add_column(
+        "academics__term",
+        sa.Column("hiring_deadline", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.execute("LOCK TABLE academics__hiring__cycle IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        UPDATE academics__term AS term
+        SET hiring_offers_enabled = true, hiring_deadline = cycle.default_deadline
+        FROM academics__hiring__cycle AS cycle
+        WHERE term.id = cycle.term_id
+    """)
+    op.alter_column(
+        "academics__term", "hiring_offers_enabled", server_default=sa.true()
+    )
+    op.create_check_constraint(
+        "term_hiring_deadline_requires_offers",
+        "academics__term",
+        "hiring_offers_enabled OR hiring_deadline IS NULL",
+    )
+    op.drop_table("academics__hiring__cycle")
     op.execute(CONSOLIDATE_LEVELS)
     op.execute(RESTORE_COMP227)
-    op.alter_column("academics__hiring__cycle", "default_deadline", nullable=True)
 
 
 def downgrade() -> None:
-    # The preceding app accepts shared levels. Keep the consolidated records and IDs.
-    # A term administrator must supply real deadlines before restoring this constraint.
-    op.alter_column(
+    # The preceding revision required a real deadline on each enabled term.
+    op.execute("LOCK TABLE academics__term IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM academics__term
+                       WHERE hiring_offers_enabled AND hiring_deadline IS NULL) THEN
+                RAISE EXCEPTION 'Set a default offer deadline for every offer-enabled term before downgrading';
+            END IF;
+        END $$
+    """)
+    op.create_table(
         "academics__hiring__cycle",
-        "default_deadline",
-        existing_type=sa.DateTime(timezone=True),
-        nullable=False,
+        sa.Column(
+            "term_id",
+            sa.String(),
+            sa.ForeignKey("academics__term.id"),
+            primary_key=True,
+        ),
+        sa.Column("default_deadline", sa.DateTime(timezone=True), nullable=False),
     )
+    op.execute("""
+        INSERT INTO academics__hiring__cycle (term_id, default_deadline)
+        SELECT id, hiring_deadline FROM academics__term WHERE hiring_offers_enabled
+    """)
+    op.drop_constraint(
+        "term_hiring_deadline_requires_offers", "academics__term", type_="check"
+    )
+    op.drop_column("academics__term", "hiring_deadline")
+    op.drop_column("academics__term", "hiring_offers_enabled")

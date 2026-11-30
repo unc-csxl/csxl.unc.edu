@@ -33,19 +33,32 @@
   }
   @if (mode !== 'student') {
     <div class="filters">
-      <label class="filter-label"
-        >Status<select
-          aria-label="Status filter"
-          [(ngModel)]="status"
-          (change)="filter()">
-          <option value="">All statuses</option>
-          @for (s of statuses; track s) {
-            @if (s !== 'Draft' || mode === 'admin') {
-              <option>{{ s }}</option>
+      <div class="filter-label">
+        Status
+        <button
+          mat-stroked-button
+          [attr.aria-label]="'Status filter, ' + (status || 'All statuses')"
+          [matMenuTriggerFor]="statusMenu">
+          {{ status || 'All statuses' }}
+          <mat-icon iconPositionEnd>expand_more</mat-icon>
+        </button>
+        <mat-menu #statusMenu="matMenu" aria-label="Assignment status">
+          @for (option of statusOptions; track option) {
+            @if (option !== 'Draft' || mode === 'admin') {
+              <button
+                mat-menu-item
+                role="menuitemradio"
+                [attr.aria-checked]="status === option"
+                (click)="selectStatus(option)">
+                @if (status === option) {
+                  <mat-icon>check</mat-icon>
+                }
+                {{ option || 'All statuses' }}
+              </button>
             }
           }
-        </select></label
-      >
+        </mat-menu>
+      </div>
       @if (mode === 'instructor') {
         <label class="filter-label">
           Search

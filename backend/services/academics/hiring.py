@@ -3,6 +3,7 @@ Service for hiring.
 """
 
 from collections.abc import Iterator
+from fractions import Fraction
 from itertools import groupby
 from operator import attrgetter
 from fastapi import Depends, HTTPException
@@ -15,7 +16,6 @@ from ...database import db_session
 from . import offer_records as offers
 from .offer_records import require
 from .term import lock_hiring_term
-from ...entities import HiringCycleEntity
 from ...models.user import User
 from ...models.comp_227 import Comp227
 from ...models.academics.section_member import RosterRole
@@ -93,6 +93,51 @@ def review_level_choices(
     ], default
 
 
+def review_catalog(
+    db: Session, term: TermEntity, *, lock: bool = False
+) -> list[HiringLevelEntity]:
+    """Read active levels in the same order used for instructor preferences."""
+    catalog = "offers" if term.hiring_offers_enabled else "legacy"
+    query = (
+        select(HiringLevelEntity)
+        .where(
+            HiringLevelEntity.is_active, HiringLevelEntity.catalog.in_(["all", catalog])
+        )
+        .order_by(
+            HiringLevelEntity.load,
+            HiringLevelEntity.course_credit.desc(),
+            HiringLevelEntity.salary,
+            HiringLevelEntity.title,
+            HiringLevelEntity.id,
+        )
+    )
+    if lock:
+        query = query.with_for_update(read=True)
+    return list(db.scalars(query))
+
+
+def level_coverage(level: HiringLevelEntity) -> Fraction:
+    """Express a hiring level in the coordinator table's graduate TA coverage units."""
+    load = Fraction(str(level.load))
+    if level.classification == HiringLevelClassification.UG:
+        return load / 4
+    if level.classification in {
+        HiringLevelClassification.MS,
+        HiringLevelClassification.PHD,
+    }:
+        return load
+    return Fraction(0)
+
+
+def available_coverage(
+    enrollment: int, assignments: list[HiringAssignmentEntity]
+) -> Fraction:
+    """Return the unfilled coverage budget at one graduate TA per 60 enrolled students."""
+    return Fraction(enrollment, 60) - sum(
+        level_coverage(a.hiring_level) for a in assignments
+    )
+
+
 class HiringService:
     """
     Service that performs all actions for hiring.
@@ -117,7 +162,7 @@ class HiringService:
             return True, True
         resource = f"course_site/{site.id}"
         read = self._permission.check(subject, "hiring.get_status", resource)
-        if not site.term.hiring_cycle:
+        if not site.term.hiring_offers_enabled:
             return read, read
         rank = self._permission.check(subject, "hiring.rank", resource)
         return rank or read or self._permission.check(
@@ -132,28 +177,6 @@ class HiringService:
         if not read:
             raise UserPermissionException("hiring.get_status", f"course_site/{site.id}")
         return rank
-
-    def _review_catalog(
-        self, site: CourseSiteEntity, *, lock: bool = False
-    ) -> list[HiringLevelEntity]:
-        catalog = "offers" if site.term.hiring_cycle else "legacy"
-        query = (
-            select(HiringLevelEntity)
-            .where(
-                HiringLevelEntity.is_active,
-                HiringLevelEntity.catalog.in_(["all", catalog]),
-            )
-            .order_by(
-                HiringLevelEntity.load,
-                HiringLevelEntity.course_credit.desc(),
-                HiringLevelEntity.salary,
-                HiringLevelEntity.title,
-                HiringLevelEntity.id,
-            )
-        )
-        if lock:
-            query = query.with_for_update(read=True)
-        return list(self._session.scalars(query))
 
     def _course_review(
         self, site_id: int, review_id: int, *, lock: bool = False
@@ -240,7 +263,7 @@ class HiringService:
         )
         review = self._course_review(site.id, review_id, lock=True)
         choices, default = review_level_choices(
-            review.application, self._review_catalog(site, lock=True)
+            review.application, review_catalog(self._session, site.term, lock=True)
         )
         require(
             level_id is None or any(level.id == level_id for level in choices),
@@ -294,7 +317,9 @@ class HiringService:
         # Step 1: Ensure that a user can access a course site's hiring.
         if not self._is_instructor(subject, site_entity):
             grant = (
-                "hiring.rank" if site_entity.term.hiring_cycle else "hiring.get_status"
+                "hiring.rank"
+                if site_entity.term.hiring_offers_enabled
+                else "hiring.get_status"
             )
             self._permission.enforce(subject, grant, f"course_site/{course_site_id}")
 
@@ -664,7 +689,7 @@ class HiringService:
         applicant_preferences = self._load_application_preferences(
             site_entity, applications
         )
-        catalog = self._review_catalog(site_entity)
+        catalog = review_catalog(self._session, site_entity.term)
         models = []
         for review in application_reviews:
             options, default = review_level_choices(
@@ -768,24 +793,6 @@ class HiringService:
 
     # Hiring Admin Features
 
-    def _calculate_coverage(
-        self, enrollment: int, assignments: list[HiringAssignmentEntity]
-    ) -> float:
-        coverage: float = 0.0
-        for assignment in assignments:
-            if assignment.hiring_level.classification in {
-                HiringLevelClassification.MS,
-                HiringLevelClassification.PHD,
-            }:
-                coverage += assignment.hiring_level.load
-            elif assignment.hiring_level.classification == HiringLevelClassification.UG:
-                coverage += assignment.hiring_level.load * 0.25
-            else:
-                # IOR
-                coverage += 0
-
-        return (float(enrollment) / 60.0) - coverage
-
     def get_hiring_admin_overview(
         self, subject: User, term_id: str
     ) -> HiringAdminOverview:
@@ -823,7 +830,7 @@ class HiringService:
                 total_enrollment += section_entity.enrolled
 
             rows = course_site_entity.hiring_assignments
-            workflow = course_site_entity.term.hiring_cycle
+            workflow = course_site_entity.term.hiring_offers_enabled
             workflow_assignments = None
             if workflow:
                 workflow_assignments = []
@@ -850,7 +857,7 @@ class HiringService:
                 total_cost = sum(float(offers.terms(a)["compensation"]) for a in rows)
                 for a in assignments:
                     a.notes = ""
-            coverage = self._calculate_coverage(total_enrollment, rows)
+            coverage = float(available_coverage(total_enrollment, rows))
 
             # Create overview with found data
             course_site_overview = HiringCourseSiteOverview(
@@ -894,7 +901,7 @@ class HiringService:
                 selectinload(HiringAssignmentEntity.offers),
             )
         )
-        if course_site_entity.term.hiring_cycle:
+        if course_site_entity.term.hiring_offers_enabled:
             assignments_query = assignments_query.order_by(HiringAssignmentEntity.id)
         assignment_entities = self._session.scalars(assignments_query).all()
         overview = HiringAdminCourseOverview(
@@ -902,7 +909,7 @@ class HiringService:
             reviews=reviews,
             instructor_preferences=instructor_preferences,
         )
-        if course_site_entity.term.hiring_cycle:
+        if course_site_entity.term.hiring_offers_enabled:
             at = offers.now()
             overview.workflow_assignments = offers.course_assignments(
                 offers.views(self._session, assignment_entities, "admin", at)
@@ -945,7 +952,7 @@ class HiringService:
         self, term_id: str, status: HiringAssignmentStatus | None = None
     ) -> None:
         require(
-            lock_hiring_term(self._session, term_id).hiring_cycle is None,
+            not lock_hiring_term(self._session, term_id).hiring_offers_enabled,
             "This term requires a versioned offer command.",
         )
         require(
@@ -1361,10 +1368,7 @@ class HiringService:
         )
 
         application = self._session.get(ApplicationEntity, application_id)
-        workflow = (
-            application is not None
-            and self._session.get(HiringCycleEntity, application.term_id) is not None
-        )
+        workflow = application is not None and application.term.hiring_offers_enabled
         if application is not None and workflow:
             assignments_query = select(HiringAssignmentEntity).where(
                 HiringAssignmentEntity.user_id == application.user_id,
@@ -1553,7 +1557,7 @@ class HiringService:
             assignments_parts: list[str] = []
             for a in assignment_rows:
                 if (
-                    application.term.hiring_cycle
+                    application.term.hiring_offers_enabled
                     and offers.state(a, offers.now()) not in offers.ACTIVE
                 ):
                     continue

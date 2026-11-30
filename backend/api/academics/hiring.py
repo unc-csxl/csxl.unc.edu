@@ -14,7 +14,7 @@ from . import hiring_offers as offers
 from backend.models.academics.hiring.offer_workflow import NewDraft, VersionedCommand
 from backend.services.academics.offer_workflow import OfferWorkflow
 from backend.services.academics.offer_records import require
-from backend.entities import HiringCycleEntity
+from backend.entities.academics import TermEntity
 import io
 import csv
 from fastapi.responses import Response, StreamingResponse
@@ -262,7 +262,8 @@ def get_hiring_summary_overview(
     pagination_params = PaginationParams(
         page=page, page_size=page_size, order_by=order_by, filter=filter
     )
-    if flow.db.get(HiringCycleEntity, term_id):
+    term = flow.db.get(TermEntity, term_id)
+    if term is not None and term.hiring_offers_enabled:
         if filters.scope is not None:
             return hr_appointments.appointment_page(
                 flow,
@@ -297,7 +298,8 @@ def get_hiring_summary_csv(
     """
     Returns the state of hiring as a summary.
     """
-    if flow.db.get(HiringCycleEntity, term_id):
+    term = flow.db.get(TermEntity, term_id)
+    if term is not None and term.hiring_offers_enabled:
         if filters.scope is not None:
             rows = hr_appointments.appointment_page(
                 flow,
@@ -450,7 +452,7 @@ def get_hiring_assignments_for_course_site(
         page=page, page_size=page_size, order_by=order_by, filter=filter
     )
     site = hiring_service._load_course_site(course_site_id)
-    if flow.db.get(HiringCycleEntity, site.term_id):
+    if site.term.hiring_offers_enabled:
         rows = offers.roster_rows(flow, hiring_service, subject, site, status, filter)
         return {
             **offers.page(rows, pagination_params),
@@ -483,7 +485,7 @@ def get_assignments_csv(
     Returns the state of hiring as a summary.
     """
     site = hiring_service._load_course_site(course_site_id)
-    if flow.db.get(HiringCycleEntity, site.term_id):
+    if site.term.hiring_offers_enabled:
         roster = offers.roster_rows(flow, hiring_service, subject, site, status, filter)
         # Display the final inclusive minute in the same Eastern zone as the table.
         return offers.csv_download(

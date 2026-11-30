@@ -21,7 +21,6 @@ from backend.api.academics import hiring_offers
 from backend.database import db_session
 from backend.entities import (
     HiringAssignmentEntity,
-    HiringCycleEntity,
     IssuedOfferEntity,
     PermissionEntity,
     RoleEntity,
@@ -30,7 +29,7 @@ from backend.entities import (
 from backend.main import app
 from backend.models.academics.hiring.hiring_assignment import HiringAssignmentStatus
 from backend.services.academics import offer_records
-from backend.test.hiring_stories.seed import actors, terms
+from backend.test.hiring_stories.seed import actors, enable_offers, terms
 
 DEADLINE = "2026-12-15T05:00:00Z"
 
@@ -46,11 +45,7 @@ def request_as(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[RequestAs]:
     terms(session)
-    session.add(
-        HiringCycleEntity(
-            term_id="27S", default_deadline=datetime.fromisoformat(DEADLINE)
-        )
-    )
+    enable_offers(session, "27S", datetime.fromisoformat(DEADLINE))
     actors(session)
     session.commit()
     monkeypatch.setattr(
@@ -540,6 +535,66 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(
     }
 
 
+def test_automatic_assignment_only_allows_coordinators_and_runs_current_selections(
+    request_as: RequestAs,
+) -> None:
+    path = "hiring/admin/27S/automatic-assignment"
+    cmd = {"command_key": str(uuid4())}
+    for actor in ("Tatyana", "Reese", "Ina", "Maya"):
+        for method in ("GET", "POST"):
+            response = request_as(
+                actor, method, path, json=cmd if method == "POST" else None
+            )
+            assert (
+                response.status_code == 403
+                and response.headers["X-CSXL-Permission-Denied"] == "true"
+            )
+    for method in ("GET", "POST"):
+        assert (
+            request_as(
+                "Cece",
+                method,
+                path.replace("27S", "26F"),
+                json=cmd if method == "POST" else None,
+            ).status_code
+            == 409
+        )
+    # The route fixture has only graduate levels. Give the preferred undergraduate a usable default.
+    level = request_as(
+        "Cece",
+        "POST",
+        "hiring/level",
+        json={
+            "title": "10h UTA",
+            "salary": 2000,
+            "load": 1,
+            "classification": "UG",
+            "is_active": True,
+        },
+    )
+    assert level.status_code == 200, level.text
+    preview = request_as("Cece", "GET", path)
+    assert preview.status_code == 200
+    assert [(d["student"], d["course"]) for d in preview.json()["drafts"]] == [
+        ("Reese Reader", "COMP 590")
+    ]
+    manual = request_as(
+        "Montek",
+        "POST",
+        "hiring/assignment",
+        json={
+            **cmd,
+            "term_id": "27S",
+            "course_site_id": 1,
+            "user_id": 10,
+            "level_id": level.json()["id"],
+        },
+    )
+    assert manual.status_code == 200
+    assert request_as("Cece", "POST", path, json=cmd).json() == {"drafts": []}
+    assert request_as("Reese", "GET", "hiring/offers/mine").json() == []
+
+
 def test_bulk_release_requires_hiring_administration_and_opens_a_student_offer(
     request_as: RequestAs,
 ) -> None:
@@ -650,6 +705,7 @@ def test_term_workflow_default_deadline_and_permissions(
         "Montek", "PUT", path, json={**payload, "hiring_offers_enabled": False}
     )
     assert disabled.status_code == 200 and not disabled.json()["hiring_offers_enabled"]
+    assert disabled.json()["hiring_deadline"] is None
     assert (
         request_as("Montek", "PUT", path, json=payload).json()["hiring_offers_enabled"]
         is False

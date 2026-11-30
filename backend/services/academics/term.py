@@ -14,7 +14,6 @@ from ...entities.academics import TermEntity
 from ...entities import (
     ApplicationReviewEntity,
     HiringAssignmentEntity,
-    HiringCycleEntity,
 )
 from ...entities.office_hours import CourseSiteEntity
 from ..permission import PermissionService
@@ -153,20 +152,16 @@ class TermService:
         )
 
         term_entity = lock_hiring_term(self._session, term.id, exclusive=True)
-        enabled = term_entity.hiring_cycle is not None
         if (
             "hiring_offers_enabled" in term.model_fields_set
-            and term.hiring_offers_enabled != enabled
+            and term.hiring_offers_enabled != term_entity.hiring_offers_enabled
         ):
             self._require_no_hiring_activity(term.id)
-            term_entity.hiring_cycle = (
-                HiringCycleEntity() if term.hiring_offers_enabled else None
-            )
-        if (
-            term_entity.hiring_cycle is not None
-            and "hiring_deadline" in term.model_fields_set
-        ):
-            term_entity.hiring_cycle.default_deadline = term.hiring_deadline
+            term_entity.hiring_offers_enabled = term.hiring_offers_enabled
+        if not term_entity.hiring_offers_enabled:
+            term_entity.hiring_deadline = None
+        elif "hiring_deadline" in term.model_fields_set:
+            term_entity.hiring_deadline = term.hiring_deadline
 
         # Update the entity
         term_entity.name = term.name
@@ -214,7 +209,7 @@ class TermService:
         self._permission_svc.enforce(subject, "academics.term.delete", f"term/{id}")
 
         term_entity = lock_hiring_term(self._session, id, exclusive=True)
-        if term_entity.hiring_cycle is not None:
+        if term_entity.hiring_offers_enabled:
             self._require_no_hiring_activity(id)
 
         # Delete and commit changes

@@ -13,6 +13,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
+import { MatIconModule } from '@angular/material/icon';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { openAssignmentHistory } from './assignment-history.component';
 import { HttpClient } from '@angular/common/http';
@@ -44,6 +46,8 @@ type Mode = 'admin' | 'instructor' | 'student';
     CommonModule,
     FormsModule,
     MatButtonModule,
+    MatIconModule,
+    MatMenuModule,
     MatTooltipModule,
     RouterLink,
     StudentOfferComponent,
@@ -80,7 +84,7 @@ export class WorkspaceComponent implements OnChanges, OnDestroy {
   length = 0;
   openCount = 0;
   request = 0;
-  statuses = statuses;
+  readonly statusOptions = ['', ...statuses];
   private dialogs = inject(MatDialog);
   history(id: number) {
     openAssignmentHistory(this.dialogs, id);
@@ -210,6 +214,10 @@ export class WorkspaceComponent implements OnChanges, OnDestroy {
     this.selected = 0;
     if (this.mode === 'admin') this.changed.emit();
     await this.load();
+  }
+  selectStatus(status: string): void {
+    this.status = status;
+    this.filter();
   }
   filter() {
     this.index = 0;

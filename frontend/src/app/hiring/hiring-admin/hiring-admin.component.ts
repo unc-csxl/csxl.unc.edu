@@ -38,6 +38,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
 import { ReleaseDraftsDialog } from '../dialogs/release-drafts-dialog/release-drafts.dialog';
+import { AutomaticAssignmentDialog } from '../dialogs/automatic-assignment-dialog/automatic-assignment.dialog';
 import { WorkspaceComponent } from '../offers/workspace.component';
 import { PermissionService } from 'src/app/permission.service';
 
@@ -180,6 +181,22 @@ export class HiringAdminComponent {
 
   reloadData(): void {
     this.queueRefresh.update((value) => value + 1);
+  }
+
+  automaticAssignment(): void {
+    const term = this.selectedTerm();
+    const dialog = this.dialog.open(AutomaticAssignmentDialog, {
+      data: term,
+      width: '640px',
+      autoFocus: 'first-heading'
+    });
+    const saved = dialog.componentInstance.saved;
+    dialog.afterClosed().subscribe(() => {
+      if (saved() && this.selectedTermId() === term.id) {
+        this.reloadData();
+        void this.courseWorkspace()?.load();
+      }
+    });
   }
 
   releaseDrafts(): void {

@@ -4,8 +4,9 @@
     <label class="check"
       ><input
         type="checkbox"
-        [(ngModel)]="showResolved"
-        (change)="load()" />Include resolved cases</label
+        [ngModel]="showResolved()"
+        (ngModelChange)="showResolved.set($event)" />Include resolved
+      cases</label
     >
   </header>
   @if (processed) {

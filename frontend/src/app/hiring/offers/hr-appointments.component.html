@@ -10,8 +10,8 @@
         matInput
         type="search"
         placeholder="Name, PID or payroll ID"
-        [(ngModel)]="search"
-        (ngModelChange)="filter(true)" />
+        [ngModel]="search"
+        (ngModelChange)="searchChanged($event)" />
     </mat-form-field>
     <button
       mat-stroked-button
@@ -23,11 +23,11 @@
       @if (loaded) {
         <span role="status"
           >{{ length === total ? length : length + ' of ' + total }}
-          {{ filters.status === 'active' ? 'active' : '' }}
+          {{ view.filters.status === 'active' ? 'active' : '' }}
           {{
-            filters.scope === 'paid'
+            view.filters.scope === 'paid'
               ? 'paid'
-              : filters.scope === 'credit'
+              : view.filters.scope === 'credit'
                 ? 'credit'
                 : ''
           }}
@@ -65,15 +65,7 @@
           <select matNativeControl [(ngModel)]="draftFilters.status">
             <option value="active">All active</option>
             <option value="">All statuses</option>
-            @for (
-              s of [
-                'Student Accepted',
-                'Awaiting I-9',
-                'Hiring Completed',
-                'Ended'
-              ];
-              track s
-            ) {
+            @for (s of statuses; track s) {
               <option>{{ s }}</option>
             }
           </select>
@@ -225,9 +217,9 @@
     }
     <mat-paginator
       [length]="length"
-      [pageIndex]="index"
-      [pageSize]="size"
-      [pageSizeOptions]="[25, 50, 100]"
+      [pageIndex]="view.index"
+      [pageSize]="view.size"
+      [pageSizeOptions]="pageSizes"
       (page)="page($event)"
       aria-label="Appointment pages" />
   }

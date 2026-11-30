@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, inject } from '@angular/core';
+import { Component, Input, effect, inject, input, model } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -16,13 +16,13 @@ import {
   templateUrl: './change-queue.component.html',
   styleUrls: ['./offers.css', './change-queue.component.css']
 })
-export class ChangeQueueComponent implements OnChanges {
-  @Input({ required: true }) termId!: string;
-  @Input() refresh = 0;
+export class ChangeQueueComponent {
+  termId = input.required<string>();
+  refresh = input(0);
   @Input() audience: 'lead' | 'hr' = 'hr';
   api = inject(OfferWorkflowService);
   queue?: Queue;
-  showResolved = false;
+  showResolved = model(false);
   caseId = 0;
   action = '';
   reference = '';
@@ -34,19 +34,22 @@ export class ChangeQueueComponent implements OnChanges {
   key = '';
   levels: Level[] = [];
   levelId: number | null = null;
-  ngOnChanges() {
-    this.processed = '';
-    void this.load();
+  constructor() {
+    effect(() => {
+      this.refresh();
+      this.processed = '';
+      void this.load();
+    });
   }
   private request = 0;
   async load() {
     const request = ++this.request;
     this.error = '';
-    const term = this.termId;
+    const term = this.termId();
     try {
       const queue = await this.api.get<Queue>('hr/changes', {
         term_id: term,
-        status: this.showResolved ? '' : 'Open,Acknowledged'
+        status: this.showResolved() ? '' : 'Open,Acknowledged'
       });
       if (request === this.request) this.queue = queue;
     } catch (e) {

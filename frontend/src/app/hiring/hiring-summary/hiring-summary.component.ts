@@ -6,7 +6,7 @@ import {
   signal,
   WritableSignal
 } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Term } from 'src/app/academics/academics.models';
 import {
@@ -22,6 +22,11 @@ import {
   HiringAssignmentSummaryOverview
 } from '../hiring.models';
 import { PageEvent } from '@angular/material/paginator';
+import {
+  appointmentParams,
+  readAppointmentQuery,
+  sameAppointmentQuery
+} from '../offers/appointment-query';
 
 const DEFAULT_PAGINATION_PARAMS = {
   page: 0,
@@ -54,6 +59,11 @@ export class HiringSummaryComponent {
   );
 
   protected payrollTab = signal(false);
+  protected queryParams = signal(convertToParamMap({}));
+  protected appointmentQuery = computed(
+    () => readAppointmentQuery(this.queryParams(), this.canManageHr()),
+    { equal: sameAppointmentQuery }
+  );
 
   /** Store list of Terms  */
   public terms: Term[];
@@ -135,6 +145,7 @@ export class HiringSummaryComponent {
 
     this.terms = data.terms;
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      this.queryParams.set(params);
       this.payrollTab.set(params.get('tab') === 'payroll');
       this.selectedTermId.set(
         this.terms.find((term) => term.id === params.get('term'))?.id ??
@@ -163,7 +174,18 @@ export class HiringSummaryComponent {
   selectTerm(term: string) {
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { term },
+      queryParams: { ...appointmentParams(), resolved: null, term },
+      queryParamsHandling: 'merge'
+    });
+  }
+
+  selectResolved(resolved: boolean): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        term: this.selectedTermId(),
+        resolved: resolved ? 'true' : null
+      },
       queryParamsHandling: 'merge'
     });
   }

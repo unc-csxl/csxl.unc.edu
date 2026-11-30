@@ -235,6 +235,23 @@ const coordinator = {
     ),
     section(
       'Exceptions and additional hiring scenarios',
+      page(
+        'Backfill drafts from instructor preferences',
+        [
+          'In the selected term, choose **Actions → Automatic Assignment**. Review the proposed student, course and hiring level for each draft. Students already assigned in the term are skipped. Each course stops when the next unassigned selection exceeds its remaining coverage.',
+          'Choose **Create drafts** to save the placements. The results list shows the drafts created. Choose **Close** to return to the course table. Release offers when ready.'
+        ],
+        shot(
+          40,
+          'Preview preferred applicants within coverage',
+          'Review the proposed courses and levels.'
+        ),
+        shot(
+          40,
+          'Read the saved automatic assignments',
+          'Check the assignments that were created.'
+        )
+      ),
       ...group(
         'COMP 227 credit',
         page(

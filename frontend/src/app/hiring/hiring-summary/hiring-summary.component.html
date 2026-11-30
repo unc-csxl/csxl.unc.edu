@@ -28,7 +28,9 @@
   <mat-card-content>
     @if (selectedTerm().hiring_offers_enabled) {
       <ng-template #appointments
-        ><hiring-hr-appointments [termId]="selectedTermId()!"
+        ><hiring-hr-appointments
+          [termId]="selectedTermId()!"
+          [view]="appointmentQuery()"
       /></ng-template>
       @if (canManageHr()) {
         <mat-tab-group
@@ -43,7 +45,10 @@
           /></mat-tab>
           <mat-tab label="Payroll changes">
             <ng-template matTabContent
-              ><hiring-change-queue [termId]="selectedTermId()!"
+              ><hiring-change-queue
+                [termId]="selectedTermId()!"
+                [showResolved]="queryParams().get('resolved') === 'true'"
+                (showResolvedChange)="selectResolved($event)"
             /></ng-template>
           </mat-tab>
         </mat-tab-group>

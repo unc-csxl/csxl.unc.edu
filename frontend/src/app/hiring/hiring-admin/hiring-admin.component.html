@@ -6,7 +6,7 @@
         @if (canManageHiring()) {
           <button mat-stroked-button [matMenuTriggerFor]="actionsMenu">
             Actions
-            <mat-icon>expand_more</mat-icon>
+            <mat-icon iconPositionEnd>expand_more</mat-icon>
           </button>
           <mat-menu #actionsMenu="matMenu">
             <button mat-menu-item (click)="downloadApplicantsCsv()">
@@ -22,6 +22,10 @@
               <span>Update Enrollments</span>
             </button>
             @if (selectedTerm().hiring_offers_enabled) {
+              <button mat-menu-item (click)="automaticAssignment()">
+                <mat-icon>auto_awesome</mat-icon>
+                <span>Automatic Assignment</span>
+              </button>
               <button mat-menu-item (click)="releaseDrafts()">
                 <mat-icon>send</mat-icon>
                 <span>Release all Drafts to Open</span>

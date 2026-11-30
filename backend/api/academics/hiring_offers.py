@@ -24,6 +24,7 @@ from backend.models.user import User
 from backend.models.academics.hiring.offer_workflow import (
     Action,
     CaseAction,
+    Command,
     CycleSettings,
     Decision,
     DraftReleasePreview,
@@ -54,7 +55,7 @@ def instructor_navigation(
 ) -> schema.HiringNavigation:
     """Return the hiring tabs this user can open and whether the course has released assignments."""
     site = flow.get(CourseSiteEntity, site_id)
-    uses_offers = site.term.hiring_cycle is not None
+    uses_offers = site.term.hiring_offers_enabled
     instructor = hiring._is_instructor(subject, site)
     preferences, _ = hiring.preference_permissions(subject, site, instructor)
     if not (
@@ -163,7 +164,7 @@ def active_placements(
 ) -> list[schema.StaffPlacement]:
     """Include manual and application-backed placements in staffing decisions."""
     flow.enforce(subject, "hiring.admin")
-    flow.cycle(term_id)
+    flow.require_offer_term(term_id)
     at = records.now()
     rows = flow.db.scalars(
         select(Assignment)
@@ -188,10 +189,31 @@ def settings(
 ) -> CycleSettings:
     """Set the default for future publications in this enabled term."""
     flow.enforce(subject, "hiring.admin")
-    cycle = flow.cycle(term_id, lock=True)
-    cycle.default_deadline = body.default_deadline
+    term = flow.require_offer_term(term_id, lock="exclusive")
+    term.hiring_deadline = body.default_deadline
     flow.db.commit()
     return body
+
+
+@api.get("/admin/{term_id}/automatic-assignment")
+def preview_automatic_assignment(
+    term_id: str,
+    subject: User = Depends(registered_user),
+    flow: OfferWorkflow = Depends(),
+) -> schema.AutomaticAssignmentResult:
+    """Preview the preferred applicants that fit the selected term's remaining course coverage."""
+    return flow.preview_automatic_assignment(subject, term_id)
+
+
+@api.post("/admin/{term_id}/automatic-assignment")
+def apply_automatic_assignment(
+    term_id: str,
+    body: Command,
+    subject: User = Depends(registered_user),
+    flow: OfferWorkflow = Depends(),
+) -> schema.AutomaticAssignmentResult:
+    """Create private drafts from current preferences and return the assignments created."""
+    return flow.apply_automatic_assignment(subject, term_id, body)
 
 
 @api.get("/admin/{term_id}/release-drafts")
@@ -267,7 +289,7 @@ def bulk_updates(
 ) -> list[schema.CommandResult | schema.AppointmentError]:
     """Each successful entry commits independently and replays with its own command key."""
     flow.enforce(subject, "hiring.onboarding")
-    flow.cycle(term_id)
+    flow.require_offer_term(term_id)
     require(0 < len(items) <= 500, "Choose between 1 and 500 appointments.", 422)
     ids = {item.id for item in items}
     require(len(ids) == len(items), "Choose each appointment once.", 422)
@@ -374,7 +396,7 @@ def history(
     require(staff or instructor, "This assignment history is restricted.", 403)
     if row is None:
         raise HTTPException(404, "Record not found.")
-    flow.cycle(row.term_id)
+    flow.require_offer_term(row.term_id)
     events = flow.db.scalars(
         select(Event)
         .where(Event.assignment_id == row_id)
@@ -515,7 +537,7 @@ def change_action(
     case = flow.get(Change, case_id)
     # Consistent lock order with lead corrections.
     row = flow.get(Assignment, case.assignment_id, True)
-    flow.cycle(row.term_id)
+    flow.require_offer_term(row.term_id)
     case = flow.get(Change, case_id, True)
     return flow.payroll.act(subject, case, body, mutation, row)
 
