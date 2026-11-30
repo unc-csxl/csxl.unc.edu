@@ -2379,7 +2379,14 @@ test('Hiring remembers the selected term and opens its deadline editor', async (
     await page.reload();
     await page.getByText('Fall 2026 Hiring', { exact: true }).waitFor();
     await button(page, 'Actions').click();
-    await page.getByRole('menuitem', { name: 'Edit Term Deadlines' }).click();
+    const editTerm = page.getByRole('menuitem', {
+      name: 'Edit Term Deadlines'
+    });
+    assert.equal(
+      await editTerm.getAttribute('href'),
+      '/academics/term/edit/26F?from=hiring'
+    );
+    await editTerm.click();
     await page.waitForURL('**/academics/term/edit/26F?*');
     await page.getByText('Legacy hiring', { exact: true }).waitFor();
     await button(page, 'Cancel').click();
@@ -2387,7 +2394,7 @@ test('Hiring remembers the selected term and opens its deadline editor', async (
     await term.click();
     await page.getByRole('option', { name: 'Spring 2027' }).click();
     await button(page, 'Actions').click();
-    await page.getByRole('menuitem', { name: 'Edit Term Deadlines' }).click();
+    await editTerm.click();
     await page
       .getByLabel('Default offer deadline (Eastern)')
       .fill('2026-12-15T23:59');

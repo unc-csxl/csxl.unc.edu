@@ -28,7 +28,7 @@ const canActivateEditor: CanActivateFn = (route) => {
   const id = route.params['id'];
   const permissions = inject(PermissionService);
   return id === 'new'
-    ? permissions.check('academics.term.create', 'term')
+    ? permissions.check('academics.term.create', 'term/')
     : combineLatest([
         permissions.check('academics.term.update', `term/${id}`),
         permissions.check('hiring.admin', '*')

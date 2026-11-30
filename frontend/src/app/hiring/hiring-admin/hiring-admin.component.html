@@ -27,13 +27,13 @@
                 <span>Move all commits to final</span>
               </button>
             }
-            <button
+            <a
               mat-menu-item
               [routerLink]="['/academics/term/edit', selectedTermId()]"
               [queryParams]="{ from: 'hiring' }">
               <mat-icon>event</mat-icon>
               <span>Edit Term Deadlines</span>
-            </button>
+            </a>
             <button mat-menu-item [routerLink]="'/hiring/levels'">
               <mat-icon>tune</mat-icon>
               <span>Edit Hiring Levels</span>
