@@ -539,3 +539,93 @@ def test_legacy_instructor_export_matches_released_roster(
     session.commit()
     assert request_as("Ina", "GET", "hiring/assignments/20").json()["items"] == []
     assert exported() == []
+
+
+def test_term_workflow_default_deadline_and_permissions(
+    request_as: RequestAs, session: Session
+) -> None:
+    session.add(PermissionEntity(user_id=2, action="academics.term.*", resource="*"))
+    session.commit()
+    path = "academics/term"
+    payload = {
+        "id": "27F",
+        "name": "Fall 2027",
+        "start": "2027-08-15",
+        "end": "2027-12-20",
+    }
+    assert request_as("Cece", "POST", path, json=payload).status_code == 403
+    created = request_as("Montek", "POST", path, json=payload)
+    assert created.status_code == 200, created.text
+    assert (
+        created.json()["hiring_offers_enabled"]
+        and created.json()["hiring_deadline"] is None
+    )
+    assert request_as(None, "GET", path + "/27F").json()["hiring_offers_enabled"]
+    # A hiring lead retains access to the offer deadline alone.
+    settings = "hiring/admin/27F/settings"
+    assert (
+        request_as(
+            "Maya", "PUT", settings, json={"default_deadline": DEADLINE}
+        ).status_code
+        == 403
+    )
+    assert (
+        request_as(
+            "Cece", "PUT", settings, json={"default_deadline": DEADLINE}
+        ).status_code
+        == 200
+    )
+    assert request_as("Cece", "PUT", path, json=payload).status_code == 403
+    # An older client updating ordinary term fields preserves the deadline and mode.
+    updated = request_as("Montek", "PUT", path, json=payload)
+    assert updated.status_code == 200 and updated.json()["hiring_deadline"] == DEADLINE
+    disabled = request_as(
+        "Montek", "PUT", path, json={**payload, "hiring_offers_enabled": False}
+    )
+    assert disabled.status_code == 200 and not disabled.json()["hiring_offers_enabled"]
+    assert (
+        request_as("Montek", "PUT", path, json=payload).json()["hiring_offers_enabled"]
+        is False
+    )
+    assert (
+        request_as(
+            "Cece", "PUT", settings, json={"default_deadline": DEADLINE}
+        ).status_code
+        == 409
+    )
+    enabled = request_as(
+        "Montek",
+        "PUT",
+        path,
+        json={**payload, "hiring_offers_enabled": True, "hiring_deadline": DEADLINE},
+    )
+    assert enabled.status_code == 200 and enabled.json()["hiring_deadline"] == DEADLINE
+    assert (
+        request_as("Cece", "PUT", settings, json={"default_deadline": None}).status_code
+        == 200
+    )
+    legacy = request_as(None, "GET", path + "/26F").json()
+    assert not legacy["hiring_offers_enabled"]
+    # Its completed Fall assignment keeps that term in the historical workflow.
+    assert (
+        request_as(
+            "Montek", "PUT", path, json={**legacy, "hiring_offers_enabled": True}
+        ).status_code
+        == 409
+    )
+    # Deleting an enabled term cannot cascade through its hiring records.
+    level = request_as("Cece", "GET", "hiring/level").json()[0]["id"]
+    draft = request_as(
+        "Cece",
+        "POST",
+        "hiring/assignment",
+        json={
+            "command_key": str(uuid4()),
+            "term_id": "27S",
+            "course_site_id": 1,
+            "level_id": level,
+            "user_id": 7,
+        },
+    )
+    assert draft.status_code == 200, draft.text
+    assert request_as("Montek", "DELETE", path + "/27S").status_code == 409

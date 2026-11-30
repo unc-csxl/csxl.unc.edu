@@ -19,7 +19,7 @@ import {
 export const offersPath = '/profile/ta-offers';
 export const paidUTA = '10h UTA';
 export const halfUTA = '5h UTA';
-export const creditUTA = '5h UTA via COMP 227';
+export const creditUTA = '5h UTA via COMP227 for Course Credit';
 
 export async function applyUTA(
   browser,
@@ -77,20 +77,33 @@ export async function preferUTA(ina, name, { level, details } = {}) {
   const card = ina.locator('application-card').filter({ hasText: names[name] });
   await card.click();
   const desired = ina.getByLabel('Desired hiring level');
+  assert.deepEqual(
+    (await desired.locator('option').allTextContents()).map((text) =>
+      text.trim()
+    ),
+    [
+      creditUTA + ' · 0.0 load',
+      halfUTA + ' · 0.5 load',
+      paidUTA + ' · 1.0 load',
+      '15h UTA · 1.5 load'
+    ]
+  );
   assert.match(
     await desired.locator('option:checked').innerText(),
     /10h UTA · 1.0 load/
   );
   if (level) {
-    const save = ina.waitForResponse(
-      (r) => r.request().method() === 'PATCH' && r.url().endsWith('/level')
-    );
-    const option = desired.getByRole('option', {
-      name: level + ' · 0.5 load',
-      exact: true
-    });
-    await desired.selectOption(await option.getAttribute('value'));
-    assert.ok((await save).ok());
+    const option = (await desired.locator('option').allTextContents())
+      .map((text) => text.trim())
+      .find((text) => text.split(' · ')[0] === level);
+    assert.ok(option, 'The requested hiring level is available');
+    const [saved] = await Promise.all([
+      ina.waitForResponse(
+        (r) => r.request().method() === 'PATCH' && r.url().endsWith('/level')
+      ),
+      desired.selectOption({ label: option })
+    ]);
+    assert.ok(saved.ok());
   }
   if (details) await details(desired);
   await ina.keyboard.press('Escape');

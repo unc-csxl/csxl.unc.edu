@@ -65,7 +65,7 @@ export class HiringSummaryComponent {
 
   /** Effect that updates the hiring data when the selected term changes. */
   selectedTermEffect = effect(() => {
-    if (this.selectedTermId() && !this.selectedTerm()?.hiring_deadline) {
+    if (this.selectedTermId() && !this.selectedTerm()?.hiring_offers_enabled) {
       const term = this.terms.find(
         (term) => term.id === this.selectedTermId()
       )!;
@@ -108,7 +108,7 @@ export class HiringSummaryComponent {
    * Effect that refreshes the  pagination when the search bar text changes.
    */
   searchBarEffect = effect(() => {
-    if (this.selectedTerm()?.hiring_deadline) return;
+    if (this.selectedTerm()?.hiring_offers_enabled) return;
     // Update the parameters with the new date range
     let paginationParams = this.previousPaginationParams;
     paginationParams.filter = this.searchBarQuery();

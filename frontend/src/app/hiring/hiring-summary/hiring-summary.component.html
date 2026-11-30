@@ -1,5 +1,5 @@
 <!-- Search Bar -->
-@if (!selectedTerm().hiring_deadline) {
+@if (!selectedTerm().hiring_offers_enabled) {
   <search-bar
     class="summary-search-bar mat-csxl-search-bar"
     [searchBarQuery]="searchBarQuery()"
@@ -10,7 +10,7 @@
   <mat-card-header>
     <mat-card-title>{{ selectedTerm().name }} Onboarding</mat-card-title>
     <div class="header-actions">
-      @if (!selectedTerm().hiring_deadline) {
+      @if (!selectedTerm().hiring_offers_enabled) {
         <button mat-stroked-button (click)="exportCsv()">Download CSV</button>
       }
       <mat-form-field class="term-selector" appearance="outline">
@@ -26,7 +26,7 @@
     </div>
   </mat-card-header>
   <mat-card-content>
-    @if (selectedTerm().hiring_deadline) {
+    @if (selectedTerm().hiring_offers_enabled) {
       <ng-template #appointments
         ><hiring-hr-appointments [termId]="selectedTermId()!"
       /></ng-template>

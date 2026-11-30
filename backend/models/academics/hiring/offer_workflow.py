@@ -130,7 +130,7 @@ class Onboarding(VersionedCommand):
 
 
 class CycleSettings(BaseModel):
-    default_deadline: AwareDatetime
+    default_deadline: AwareDatetime | None
 
 
 class I9DateDefaults(BaseModel):

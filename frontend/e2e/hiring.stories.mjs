@@ -1929,7 +1929,7 @@ story(
           ina,
           'Ina · instructor',
           'Request the course-credit level',
-          'Ina reviews Maya’s application, selects 5h UTA via COMP 227, and places Maya on the preferred list.',
+          'Ina reviews Maya’s application, selects the 5h COMP 227 course-credit level, and places Maya on the preferred list.',
           f
         )
     });
@@ -2362,3 +2362,113 @@ story(
     );
   }
 );
+
+test('Hiring remembers the selected term and opens its deadline editor', async () => {
+  await resetFixture();
+  const page = await actor(browser, 'Cece', adminPath + '&view=staff');
+  try {
+    const term = page.getByRole('combobox', { name: 'Select Term' });
+    await term.click();
+    await page.getByRole('option', { name: 'Fall 2026' }).click();
+    await page.waitForURL((url) => url.searchParams.get('term') === '26F');
+    assert.equal(new URL(page.url()).searchParams.get('view'), 'staff');
+    await page.goBack();
+    await page.getByText('Spring 2027 Hiring', { exact: true }).waitFor();
+    await page.goForward();
+    await page.getByText('Fall 2026 Hiring', { exact: true }).waitFor();
+    await page.reload();
+    await page.getByText('Fall 2026 Hiring', { exact: true }).waitFor();
+    await button(page, 'Actions').click();
+    await page.getByRole('menuitem', { name: 'Edit Term Deadlines' }).click();
+    await page.waitForURL('**/academics/term/edit/26F?*');
+    await page.getByText('Legacy hiring', { exact: true }).waitFor();
+    await button(page, 'Cancel').click();
+    await page.waitForURL('**/hiring/admin?term=26F');
+    await term.click();
+    await page.getByRole('option', { name: 'Spring 2027' }).click();
+    await button(page, 'Actions').click();
+    await page.getByRole('menuitem', { name: 'Edit Term Deadlines' }).click();
+    await page
+      .getByLabel('Default offer deadline (Eastern)')
+      .fill('2026-12-15T23:59');
+    await button(page, 'Save').click();
+    await page.waitForURL('**/hiring/admin?term=27S');
+    const settings = await api(page, '/api/academics/term/27S');
+    assert.equal(
+      Date.parse(settings.data.hiring_deadline),
+      Date.parse('2026-12-16T05:00:00Z')
+    );
+    await button(page, 'Actions').click();
+    await page.getByRole('menuitem', { name: 'Edit Hiring Levels' }).click();
+    const panel = page.getByRole('tabpanel');
+    await panel.getByRole('link', { name: creditUTA, exact: true }).waitFor();
+    const titles = await panel
+      .locator('tbody tr td:first-child')
+      .allInnerTexts();
+    assert.deepEqual(
+      titles.slice(0, 4).map((t) => t.trim()),
+      [creditUTA, halfUTA, paidUTA, '15h UTA']
+    );
+    const types = (
+      await panel.locator('tbody tr td:nth-child(2)').allInnerTexts()
+    ).map((t) => t.trim());
+    assert.deepEqual([...new Set(types)], ['UG', 'MS', 'PhD']);
+    await page.getByRole('tab', { name: 'Inactive' }).click();
+    await panel.getByRole('link', { name: 'Former MS TA' }).waitFor();
+    assert.equal(
+      await panel.getByRole('link', { name: paidUTA, exact: true }).count(),
+      0
+    );
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('Saving a draft keeps a lower course pane mounted and in view', async () => {
+  await resetFixture();
+  const page = await actor(browser, 'Cece', adminPath);
+  try {
+    await page.setViewportSize({ width: 1100, height: 400 });
+    const pane = page.locator('hiring-workspace');
+    const scrollPosition = () =>
+      pane.evaluate((el) => {
+        let offset = window.scrollY;
+        for (let parent = el; parent; parent = parent.parentElement)
+          offset = Math.max(offset, parent.scrollTop);
+        return offset;
+      });
+    let priorPane;
+    let position;
+    let refresh;
+    await draft(page, '590', 'Maya', paidUTA, {
+      beforeSave: async () => {
+        priorPane = await pane.elementHandle();
+        position = await scrollPosition();
+        assert.ok(
+          position > 100,
+          'The coordinator has scrolled down to this course'
+        );
+        refresh = page.waitForResponse(
+          (r) => new URL(r.url()).pathname === '/api/hiring/admin/27S'
+        );
+      }
+    });
+    await refresh;
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        )
+    );
+    assert.ok(
+      await priorPane.evaluate((el) => el.isConnected),
+      'The original pane must remain mounted'
+    );
+    assert.ok(
+      Math.abs((await scrollPosition()) - position) < 32,
+      'Saving must preserve the coordinator’s scroll position'
+    );
+  } finally {
+    await page.context().close();
+  }
+});

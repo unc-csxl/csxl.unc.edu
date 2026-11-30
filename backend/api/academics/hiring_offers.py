@@ -184,7 +184,7 @@ def settings(
 ) -> CycleSettings:
     """Set the default for future publications in this enabled term."""
     flow.enforce(subject, "hiring.admin")
-    cycle = flow.cycle(term_id)
+    cycle = flow.cycle(term_id, lock=True)
     cycle.default_deadline = body.default_deadline
     flow.db.commit()
     return body

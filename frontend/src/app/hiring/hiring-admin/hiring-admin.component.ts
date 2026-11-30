@@ -21,10 +21,8 @@ import {
   signal,
   WritableSignal
 } from '@angular/core';
-import { PublicProfile } from 'src/app/profile/profile.service';
 import {
   HiringAdminOverview,
-  HiringAssignmentOverview,
   HiringCourseSiteOverview
 } from '../hiring.models';
 import { HiringService } from '../hiring.service';
@@ -33,16 +31,9 @@ import {
   currentTermResolver,
   termsResolver
 } from 'src/app/academics/academics.resolver';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Term } from 'src/app/academics/academics.models';
-import { FormControl } from '@angular/forms';
-import { toObservable } from '@angular/core/rxjs-interop';
-import {
-  OfferWorkflowService,
-  localMinute,
-  toInstant,
-  message
-} from '../offers/offer-workflow.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { PermissionService } from 'src/app/permission.service';
 
@@ -105,94 +96,52 @@ export class HiringAdminComponent {
   sortMethod: WritableSignal<HiringAdminTableSortMethod> = signal(
     HiringAdminTableSortMethod.COURSE
   );
-  /** Calculate a list of sites based on the sorting method. */
-  sortedSites: WritableSignal<HiringCourseSiteOverview[]> = signal([]);
-
-  /** Effect that updates the sorting of course sites.
-   *
-   * NOTE: This seems like a more convoluted approach, but this is the only version that
-   * Angular Material Tables support - computed signals are not supported, so we need an
-   * effect, triggered by the sort method signal changing, that updates a signal storing
-   * a list of sorted sites.
-   */
-  sortedSitesEffect = effect(
-    () => {
-      const courseSortingMethod = (
-        a: HiringCourseSiteOverview,
-        b: HiringCourseSiteOverview
-      ) => {
-        return (a.sections[0].course_number ?? '').localeCompare(
-          b.sections[0].course_number ?? ''
-        );
-      };
-      const coverageAscendingSortingMethod = (
-        a: HiringCourseSiteOverview,
-        b: HiringCourseSiteOverview
-      ) => {
+  readonly sortedSites = computed(() => {
+    const sites = [...(this.hiringAdminOverview()?.sites ?? [])];
+    const method = this.sortMethod();
+    return sites.sort((a, b) => {
+      if (method === HiringAdminTableSortMethod.COVERAGE_ASCENDING)
         return a.coverage - b.coverage;
-      };
-      const coverageDescendingSortingMethod = (
-        a: HiringCourseSiteOverview,
-        b: HiringCourseSiteOverview
-      ) => {
+      if (method === HiringAdminTableSortMethod.COVERAGE_DESCENDING)
         return b.coverage - a.coverage;
-      };
-
-      if (this.sortMethod() === HiringAdminTableSortMethod.COURSE) {
-        this.sortedSites.set([
-          ...(this.hiringAdminOverview()?.sites.sort(courseSortingMethod) ?? [])
-        ]);
-      }
-      if (this.sortMethod() === HiringAdminTableSortMethod.COVERAGE_ASCENDING) {
-        this.sortedSites.set([
-          ...(this.hiringAdminOverview()?.sites.sort(
-            coverageAscendingSortingMethod
-          ) ?? [])
-        ]);
-      }
-      if (
-        this.sortMethod() === HiringAdminTableSortMethod.COVERAGE_DESCENDING
-      ) {
-        this.sortedSites.set([
-          ...(this.hiringAdminOverview()?.sites.sort(
-            coverageDescendingSortingMethod
-          ) ?? [])
-        ]);
-      }
-    },
-    { allowSignalWrites: true } // Needed to update the signal.
-  );
-
-  // NOTE: This is required for mat tables.
-  sortedSites$ = toObservable(this.sortedSites);
+      return (a.sections[0]?.course_number ?? '').localeCompare(
+        b.sections[0]?.course_number ?? ''
+      );
+    });
+  });
+  trackCourse = (_index: number, site: HiringCourseSiteOverview): number =>
+    site.course_site_id;
 
   /** Store the columns to display in the table */
   public displayedColumns: string[] = ['sections', 'instructor'];
   /** Store the columns to display when extended */
   public columnsToDisplayWithExpand = [...this.displayedColumns, 'expand'];
-  /** Store the element where the dropdown is currently active */
-  public expandedElement: HiringCourseSiteOverview | undefined = undefined;
+  expandedSiteId: number | null = null;
+  readonly queueRefresh = signal(0);
 
-  /** Effect that updates the hiring data when the selected term changes. */
-  selectedTermEffect = effect(() => {
-    if (this.selectedTermId() && this.canManageHiring()) {
-      const term = this.terms.find(
-        (term) => term.id === this.selectedTermId()
-      )!;
-      this.hiringService
-        .getHiringAdminOverview(term.id)
+  toggleSite(siteId: number): void {
+    this.expandedSiteId = this.expandedSiteId === siteId ? null : siteId;
+  }
+
+  private readonly loadOverview = effect((onCleanup) => {
+    const termId = this.selectedTermId();
+    this.queueRefresh();
+    if (termId && this.canManageHiring()) {
+      const request = this.hiringService
+        .getHiringAdminOverview(termId)
         .subscribe((overview) => {
           this.hiringAdminOverview.set(overview);
         });
+      onCleanup(() => request.unsubscribe());
     }
   });
 
   /** Constructor */
   constructor(
     private route: ActivatedRoute,
+    private router: Router,
     protected hiringService: HiringService,
     protected academicsService: AcademicsService,
-    private workflow: OfferWorkflowService,
     private snackBar: MatSnackBar
   ) {
     // Initialize data from resolvers
@@ -202,58 +151,29 @@ export class HiringAdminComponent {
     };
 
     this.terms = data.terms;
-    this.selectedTermId.set(
-      this.terms.find(
-        (t) => t.id === this.route.snapshot.queryParamMap.get('term')
-      )?.id ??
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      const id =
+        this.terms.find((t) => t.id === params.get('term'))?.id ??
         data.currentTerm?.id ??
-        this.terms.at(-1)?.id
-    );
+        this.terms.at(-1)?.id;
+      if (id !== this.selectedTermId()) {
+        this.expandedSiteId = null;
+        this.hiringAdminOverview.set(undefined);
+        this.selectedTermId.set(id);
+      }
+    });
   }
 
-  /**
-   * Reload the data on the creation and deletion of assignments so that
-   * the coverage calculations can be re-performed.
-   */
-  queueRefresh = 0;
-  editingCycle = false;
-  cycleDeadline = '';
-  editCycle() {
-    this.cycleDeadline = localMinute(
-      this.selectedTerm().hiring_deadline!,
-      true
-    );
-    this.editingCycle = true;
+  selectTerm(id: string): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { term: id },
+      queryParamsHandling: 'merge'
+    });
   }
-  async saveCycle() {
-    try {
-      const deadline = toInstant(this.cycleDeadline, true);
-      const term = this.selectedTerm();
-      await this.workflow.write('PUT', 'admin/' + term.id + '/settings', {
-        default_deadline: deadline
-      });
-      term.hiring_deadline = deadline;
-      this.editingCycle = false;
-    } catch (e) {
-      this.snackBar.open(message(e), 'Close');
-    }
-  }
-  reloadData() {
-    this.queueRefresh++;
-    let expanded = this.expandedElement;
-    if (this.selectedTermId()) {
-      const term = this.terms.find(
-        (term) => term.id === this.selectedTermId()
-      )!;
-      this.hiringService
-        .getHiringAdminOverview(term.id)
-        .subscribe((overview) => {
-          this.hiringAdminOverview.set(overview);
-          this.expandedElement = overview.sites.find(
-            (s) => s.course_site_id === expanded?.course_site_id
-          );
-        });
-    }
+
+  reloadData(): void {
+    this.queueRefresh.update((value) => value + 1);
   }
 
   /** Upload enrollment totals and refresh data */

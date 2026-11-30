@@ -2,6 +2,12 @@
 
 For terms using individual offers, the hiring lead releases each placement from its course on Hiring Admin. Earlier terms keep their existing rosters, rates and exports.
 
+## Term settings and hiring levels
+
+New terms created in Academics use individual TA offers by default. The term editor shows the workflow and an optional default response deadline in Eastern time. A hiring lead can open **Hiring → Actions → Edit Term Deadlines** for the selected term. A term administrator can switch workflows before the term has assignments or instructor hiring-level preferences. A blank default lets the lead enter the response deadline when releasing each offer. Editing the default applies to future releases.
+
+**Hiring → Actions → Edit Hiring Levels** lists active and inactive levels in separate tabs. The Workflow column shows which terms can use each level. Instructors see eligible active levels for the applicant’s classification, ordered by load, with credit first at the same load. The Fall 2026 five-hour COMP 227 level carries zero paid load and semester pay. Its course-credit designation sends new acceptances to enrollment confirmation.
+
 ## Appointments and decisions
 
 | Actor | Workflow |
@@ -39,7 +45,7 @@ For paid positions, recording the invitation, the Section 1 signature or the Sec
 
 The **Cleared to Work** roster group includes paid appointments once Section 1 is signed or HR confirms an existing I-9. Credit appointments enter the group on enrollment confirmation. HR can select **Hired → Confirm Student Hired** after Section 2 certification or confirmation of an existing I-9. The instructor guide directs instructors to check **Hiring Completed** on the individual row before assigning duties.
 
-## Launch
+## Original Spring 2027 launch
 
 Run this read-only query to check the Spring inventory.
 
@@ -52,9 +58,9 @@ GROUP BY status;
 
 An empty result is the launch baseline. If the query returns placements, review them with the hiring leads before proceeding. The migration takes a table lock and checks the inventory again before changing the schema.
 
-1. Run `alembic upgrade head` from revision `b27e20261108`. Revision `f32720261128` adds the offer, history, term I-9 and payroll records and the three Spring UTA levels. Creating the Spring term after the migration also supplies its cycle settings.
+1. Revision `f32720261128` introduced the offer, history, term I-9 and payroll records. The follow-on revision `a27c20261130` consolidates identical paid UTA rates and reuses the original COMP 227 level when the migration-created credit level is unused. It also permits an enabled term to have no default deadline.
 2. Verify `hiring.admin` for hiring leads, `hiring.onboarding` for paid-onboarding staff and `hiring.summary` for summary readers. Course-site instructor membership covers the site’s sections. Delegated progress and preference editing use the site’s assignment read permission and site-scoped `hiring.rank` permission respectively.
-3. Confirm the response deadline on Hiring Admin before releasing individual offers.
+3. Confirm the term’s response deadline in **Actions → Edit Term Deadlines** before releasing individual offers.
 
 ## Run the stories locally
 

@@ -21,16 +21,19 @@
               <mat-icon>update</mat-icon>
               <span>Update Enrollments</span>
             </button>
-            @if (!selectedTerm().hiring_deadline) {
+            @if (!selectedTerm().hiring_offers_enabled) {
               <button mat-menu-item (click)="moveAllCommitsToFinal()">
                 <mat-icon>done_all</mat-icon>
                 <span>Move all commits to final</span>
               </button>
-            } @else {
-              <button mat-menu-item (click)="editCycle()">
-                Set default offer deadline
-              </button>
             }
+            <button
+              mat-menu-item
+              [routerLink]="['/academics/term/edit', selectedTermId()]"
+              [queryParams]="{ from: 'hiring' }">
+              <mat-icon>event</mat-icon>
+              <span>Edit Term Deadlines</span>
+            </button>
             <button mat-menu-item [routerLink]="'/hiring/levels'">
               <mat-icon>tune</mat-icon>
               <span>Edit Hiring Levels</span>
@@ -49,7 +52,7 @@
           <mat-label>Select Term</mat-label>
           <mat-select
             [value]="selectedTermId()"
-            (valueChange)="selectedTermId.set($event)">
+            (valueChange)="selectTerm($event)">
             @for (term of terms; track term.id) {
               <mat-option [value]="term.id">{{ term.name }}</mat-option>
             }
@@ -59,24 +62,12 @@
     </mat-card-header>
     @if (canManageHiring() && hiringAdminOverview()) {
       <mat-card-content>
-        @if (editingCycle) {
-          <form (ngSubmit)="saveCycle()">
-            <label
-              >Default offer deadline (Eastern)
-              <input
-                type="datetime-local"
-                name="cycleDeadline"
-                [(ngModel)]="cycleDeadline"
-                required
-            /></label>
-            <button mat-button>Save deadline</button
-            ><button mat-button type="button" (click)="editingCycle = false">
-              Cancel
-            </button>
-          </form>
-        }
         <div class="table-responsive">
-          <table mat-table [dataSource]="sortedSites()" multiTemplateDataRows>
+          <table
+            mat-table
+            [dataSource]="sortedSites()"
+            [trackBy]="trackCourse"
+            multiTemplateDataRows>
             <!-- Section Column -->
             <ng-container matColumnDef="sections">
               <th mat-header-cell *matHeaderCellDef>Course</th>
@@ -167,14 +158,13 @@
                     mat-icon-button
                     aria-label="expand row"
                     (click)="
-                      expandedElement =
-                        expandedElement === element ? null : element;
+                      toggleSite(element.course_site_id);
                       $event.stopPropagation()
                     ">
-                    @if (expandedElement === element) {
+                    @if (expandedSiteId === element.course_site_id) {
                       <mat-icon>keyboard_arrow_up</mat-icon>
                     }
-                    @if (expandedElement !== element) {
+                    @if (expandedSiteId !== element.course_site_id) {
                       <mat-icon>keyboard_arrow_down</mat-icon>
                     }
                   </button>
@@ -190,15 +180,17 @@
                 <div
                   class="example-element-detail"
                   [@detailExpand]="
-                    element === expandedElement ? 'expanded' : 'collapsed'
+                    element.course_site_id === expandedSiteId
+                      ? 'expanded'
+                      : 'collapsed'
                   ">
-                  @if (element === expandedElement) {
-                    @if (selectedTerm().hiring_deadline) {
+                  @if (element.course_site_id === expandedSiteId) {
+                    @if (selectedTerm().hiring_offers_enabled) {
                       <hiring-workspace
                         mode="admin"
                         [termId]="selectedTermId()!"
                         [siteId]="element.course_site_id"
-                        [defaultDeadline]="selectedTerm().hiring_deadline!"
+                        [defaultDeadline]="selectedTerm().hiring_deadline ?? ''"
                         (changed)="reloadData()" />
                     } @else {
                       <course-hiring-card
@@ -218,10 +210,10 @@
               mat-row
               *matRowDef="let row; columns: columnsToDisplayWithExpand"
               class="example-element-row"
-              [class.example-expanded-row]="expandedElement === row"
-              (click)="
-                expandedElement = expandedElement === row ? null : row
-              "></tr>
+              [class.example-expanded-row]="
+                expandedSiteId === row.course_site_id
+              "
+              (click)="toggleSite(row.course_site_id)"></tr>
             <tr
               mat-row
               *matRowDef="let row; columns: ['expandedDetail']"
@@ -229,11 +221,11 @@
           </table>
         </div>
       </mat-card-content>
-      @if (selectedTerm().hiring_deadline) {
+      @if (selectedTerm().hiring_offers_enabled) {
         <hiring-change-queue
           audience="lead"
           [termId]="selectedTermId()!"
-          [refresh]="queueRefresh" />
+          [refresh]="queueRefresh()" />
       }
     }
   </mat-card>

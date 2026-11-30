@@ -23,7 +23,7 @@ class HiringCycleEntity(EntityBase):
     term_id: Mapped[str] = mapped_column(
         ForeignKey("academics__term.id"), primary_key=True
     )
-    default_deadline: Mapped[datetime] = mapped_column(INSTANT)
+    default_deadline: Mapped[datetime | None] = mapped_column(INSTANT)
 
 
 class IssuedOfferEntity(EntityBase):

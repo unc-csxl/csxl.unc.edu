@@ -227,6 +227,33 @@ if __name__ == "__main__":
         from backend.entities import EntityBase
 
         EntityBase.metadata.create_all(engine)
+        # Exercise catalog consolidation from the historical definitions used for hiring.
+        with Session(engine) as baseline:
+            for title, load, pay in [
+                ("10h UTA", 1.0, 2000),
+                ("5h UTA", 0.5, 1000),
+                ("15h UTA", 1.5, 3000),
+                ("5h UTA via COMP227 for Course Credit", 0.0, 0),
+            ]:
+                baseline.add(
+                    HiringLevelEntity(
+                        title=title,
+                        load=load,
+                        salary=pay,
+                        classification=Level.UG,
+                        is_active=True,
+                    )
+                )
+            baseline.add(
+                HiringLevelEntity(
+                    title="Former MS TA",
+                    classification=Level.MS,
+                    salary=6000,
+                    load=0.5,
+                    is_active=False,
+                )
+            )
+            baseline.commit()
         sys.exit(0)
     with Session(engine) as session:
         {"terms": terms, "actors": actors, "verify": verify}[sys.argv[1]](session)

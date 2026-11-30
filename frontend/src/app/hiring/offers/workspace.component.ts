@@ -209,7 +209,7 @@ export class WorkspaceComponent implements OnChanges, OnDestroy {
   async saved() {
     this.selected = 0;
     if (this.mode === 'admin') this.changed.emit();
-    else await this.load();
+    await this.load();
   }
   filter() {
     this.index = 0;

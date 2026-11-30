@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 from datetime import datetime
 from ..coworking.time_range import TimeRange
 
@@ -17,6 +17,7 @@ class Term(TimeRange, BaseModel):
 
     id: str
     name: str
-    hiring_deadline: datetime | None = None
+    hiring_offers_enabled: bool = True
+    hiring_deadline: AwareDatetime | None = None
     applications_open: datetime | None = None
     applications_close: datetime | None = None

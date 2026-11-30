@@ -14,6 +14,7 @@ from backend.models.pagination import Paginated, PaginationParams
 from ...database import db_session
 from . import offer_records as offers
 from .offer_records import require
+from .term import lock_hiring_term
 from ...entities import HiringCycleEntity
 from ...models.user import User
 from ...models.comp_227 import Comp227
@@ -144,7 +145,9 @@ class HiringService:
             )
             .order_by(
                 HiringLevelEntity.load,
-                HiringLevelEntity.course_credit,
+                HiringLevelEntity.course_credit.desc(),
+                HiringLevelEntity.salary,
+                HiringLevelEntity.title,
                 HiringLevelEntity.id,
             )
         )
@@ -229,6 +232,7 @@ class HiringService:
         self, subject: User, course_site_id: int, review_id: int, level_id: int | None
     ) -> int | None:
         site = self._load_course_site(course_site_id)
+        lock_hiring_term(self._session, site.term_id)
         require(
             self._preference_access(subject, site),
             "Only an instructor or delegated ranker can change this preference.",
@@ -941,7 +945,7 @@ class HiringService:
         self, term_id: str, status: HiringAssignmentStatus | None = None
     ) -> None:
         require(
-            not self._session.get(HiringCycleEntity, term_id),
+            lock_hiring_term(self._session, term_id).hiring_cycle is None,
             "This term requires a versioned offer command.",
         )
         require(

@@ -37,6 +37,7 @@ from . import offer_records as records
 from .offer_records import Status, HIRED, PAID_ACTIONS, require, current_offer
 from .offer_mutation import Mutation
 from .payroll_changes import PayrollChanges
+from .term import lock_hiring_term
 
 
 _decision_result = TypeAdapter(schema.DecisionResult)
@@ -55,9 +56,13 @@ class OfferWorkflow:
         """Require the grant for this administrative workflow action."""
         self.permissions.enforce(actor, action, "*")
 
-    def cycle(self, term: str) -> Cycle:
+    def cycle(self, term: str, *, lock: bool = False) -> Cycle:
         """Look up the offer settings for an enabled hiring term."""
-        cycle = self.db.get(Cycle, term)
+        cycle = (
+            lock_hiring_term(self.db, term).hiring_cycle
+            if lock
+            else self.db.get(Cycle, term)
+        )
         if cycle is None:
             raise HTTPException(409, "This term uses the legacy hiring workflow.")
         return cycle
@@ -135,7 +140,7 @@ class OfferWorkflow:
     def create(self, actor: User, draft: NewDraft) -> schema.CommandResult:
         """Reserve an unissued assignment for the student, term and course in the draft."""
         self.enforce(actor, "hiring.admin")
-        self.cycle(draft.term_id)
+        self.cycle(draft.term_id, lock=True)
         mutation = Mutation(self.db, actor, "create", draft)
         if mutation.result:
             return mutation.result

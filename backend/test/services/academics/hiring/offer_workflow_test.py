@@ -29,6 +29,7 @@ from backend.entities import (
     UserEntity,
 )
 from backend.migrations.versions import (
+    a27c20261130_term_offer_settings as term_migration,
     f32720261128_spring_2027_ta_hiring as hiring_migration,
 )
 from backend.models.academics.hiring.hiring_level import (
@@ -1188,6 +1189,13 @@ def test_desired_level_matches_application_and_active_term_catalog(
     review = service.get_status(user(flow, 5), 7).preferred[0]
     assert review.desired_level_id is None
     assert {choice.load for choice in review.level_options} == loads
+    assert [choice.load for choice in review.level_options] == sorted(
+        choice.load for choice in review.level_options
+    )
+    if kind in {"new_uta", "returning_uta"}:
+        assert [
+            choice.title for choice in review.level_options if choice.load == 0.5
+        ] == ["5h credit", "5h paid"]
     assert (
         next(
             (
@@ -1650,3 +1658,49 @@ def test_hr_pagination_with_more_than_a_hundred_appointments(
         25,
     )
     assert result["length"] == 1 and result["items"][0].get("pid") == 740000100
+
+
+def test_consolidation_preserves_issued_terms_and_original_course_credit(
+    flow: OfferWorkflow,
+) -> None:
+    db = flow.db
+    paid = db.get_one(HiringLevelEntity, 1)
+    paid.title, paid.catalog = "10h UTA", "offers"
+    original = HiringLevelEntity(
+        title=paid.title,
+        salary=paid.salary,
+        load=paid.load,
+        classification=Level.UG,
+        is_active=True,
+        catalog="legacy",
+    )
+    credit = HiringLevelEntity(
+        title="5h UTA via COMP227 for Course Credit",
+        salary=0,
+        load=0,
+        classification=Level.UG,
+        is_active=True,
+    )
+    extra = HiringLevelEntity(
+        title="5h UTA via COMP 227",
+        salary=0,
+        load=0.5,
+        classification=Level.UG,
+        is_active=True,
+        catalog="offers",
+        course_credit=True,
+    )
+    db.add_all([original, credit, extra])
+    db.commit()
+    original_id, credit_id, extra_id = original.id, credit.id, extra.id
+    receipt = answer(flow, issue(flow))
+    terms = receipt["terms"].copy()
+    for _ in range(2):
+        run_migration(db, term_migration.upgrade)
+        db.commit()
+    assert db.get(HiringLevelEntity, original_id) is None
+    assert db.get_one(HiringLevelEntity, paid.id).catalog == "all"
+    assert db.get_one(IssuedOfferEntity, receipt["offer_id"]).decision_terms == terms
+    assert db.get(HiringLevelEntity, extra_id) is None
+    retained = db.get_one(HiringLevelEntity, credit_id)
+    assert (retained.load, retained.course_credit, retained.catalog) == (0, True, "all")

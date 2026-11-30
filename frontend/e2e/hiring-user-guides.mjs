@@ -155,7 +155,7 @@ const coordinator = {
         [
           'For Maya in COMP 211, select **10h UTA** in **Hiring level** and choose **Save Draft**. Hours and compensation come from the selected level. A five-hour preference, for example, can preselect **5h UTA**.',
           'Check the saved row for **Draft**, the intended level and semester compensation. Maya’s example shows 10h UTA and $2,000. A draft is private and has no running response window.',
-          'Plan the response date before release. The term default is under **Actions → Set default offer deadline**. Review the individual deadline in the next step.'
+          'Plan the response date before release. The term default is under **Actions → Edit Term Deadlines**. Review the individual deadline in the next step.'
         ],
         shot(
           1,

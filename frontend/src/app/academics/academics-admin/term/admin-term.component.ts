@@ -32,7 +32,7 @@ export class AdminTermComponent {
   /** Terms List */
   terms: WritableSignal<Term[]> = signal([]);
 
-  public displayedColumns: string[] = ['name'];
+  public displayedColumns: string[] = ['name', 'hiring'];
 
   constructor(
     private router: Router,

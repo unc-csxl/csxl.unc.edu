@@ -21,6 +21,7 @@ paths=(
   # Screens in the journeys, shared controls, routing and styles.
   frontend/src/app/{applications,gate,hiring,home,navigation,profile,shared,welcome}
   frontend/src/app/'*.ts' frontend/src/app/'app.component.*' frontend/src/app/academics/'*.ts'
+  frontend/src/app/academics/academics-admin/term
   frontend/src/app/my-courses/{'*.ts',my-courses-page,widgets/course-card}
   frontend/src/{index.html,main.ts,styles}
 

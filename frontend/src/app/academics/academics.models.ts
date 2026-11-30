@@ -71,11 +71,24 @@ export interface EditedSection {
 
 /** Defines a Term */
 export interface Term extends TimeRange {
+  hiring_offers_enabled: boolean;
   hiring_deadline?: string | null;
   id: string;
   name: string;
   applications_open: Date;
   applications_close: Date;
+}
+
+/** Dates entered in the term editor use facility-local wall time. */
+export interface TermInput {
+  id: string;
+  name: string;
+  start: string;
+  end: string;
+  applications_open: string | null;
+  applications_close: string | null;
+  hiring_offers_enabled?: boolean;
+  hiring_deadline?: string | null;
 }
 
 /** Defines a Section Member */
