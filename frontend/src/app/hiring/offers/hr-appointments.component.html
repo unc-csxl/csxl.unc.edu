@@ -10,8 +10,8 @@
         matInput
         type="search"
         placeholder="Name, PID or payroll ID"
-        [(ngModel)]="search"
-        (ngModelChange)="filter(true)" />
+        [ngModel]="search"
+        (ngModelChange)="searchChanged($event)" />
     </mat-form-field>
     <button
       mat-stroked-button
@@ -23,11 +23,11 @@
       @if (loaded) {
         <span role="status"
           >{{ length === total ? length : length + ' of ' + total }}
-          {{ filters.status === 'active' ? 'active' : '' }}
+          {{ view.filters.status === 'active' ? 'active' : '' }}
           {{
-            filters.scope === 'paid'
+            view.filters.scope === 'paid'
               ? 'paid'
-              : filters.scope === 'credit'
+              : view.filters.scope === 'credit'
                 ? 'credit'
                 : ''
           }}
@@ -65,15 +65,7 @@
           <select matNativeControl [(ngModel)]="draftFilters.status">
             <option value="active">All active</option>
             <option value="">All statuses</option>
-            @for (
-              s of [
-                'Student Accepted',
-                'Awaiting I-9',
-                'Hiring Completed',
-                'Ended'
-              ];
-              track s
-            ) {
+            @for (s of statuses; track s) {
               <option>{{ s }}</option>
             }
           </select>
@@ -151,8 +143,14 @@
         <button
           mat-stroked-button
           [disabled]="busy"
-          (click)="prepareInvitations()">
+          (click)="prepareI9('Initiate I-9')">
           Record invitations
+        </button>
+        <button
+          mat-stroked-button
+          [disabled]="busy"
+          (click)="prepareI9('Confirm existing I-9')">
+          Confirm existing I-9
         </button>
       }
       @if (drafts.size) {
@@ -219,35 +217,73 @@
     }
     <mat-paginator
       [length]="length"
-      [pageIndex]="index"
-      [pageSize]="size"
-      [pageSizeOptions]="[25, 50, 100]"
+      [pageIndex]="view.index"
+      [pageSize]="view.size"
+      [pageSizeOptions]="pageSizes"
       (page)="page($event)"
       aria-label="Appointment pages" />
   }
-  <dialog #preview class="offer-dialog" aria-labelledby="invite-title">
-    <h3 id="invite-title">Record invitations</h3>
+  <dialog #preview class="offer-dialog" aria-labelledby="batch-i9-title">
+    <h3 id="batch-i9-title">
+      {{
+        batchAction === 'Initiate I-9'
+          ? 'Record invitations'
+          : 'Confirm existing I-9'
+      }}
+    </h3>
     <p>
-      Confirm the invitations already sent through UNC’s I-9 system for
-      {{ invitations.length }}
-      {{ invitations.length === 1 ? 'student' : 'students' }}. Their I-9 stage
-      will update on {{ covered }} covered paid appointments, including
+      {{
+        batchAction === 'Initiate I-9'
+          ? 'Confirm the invitations already sent through UNC’s I-9 system for'
+          : 'Confirm the existing UNC I-9 on file for'
+      }}
+      {{ batchStudents.length }}
+      {{ batchStudents.length === 1 ? 'student' : 'students' }}. Their I-9 stage
+      will update on {{ covered }} covered paid
+      {{ covered === 1 ? 'appointment' : 'appointments' }}, including
       appointments outside these filters.
     </p>
     @if (skipped) {
       <p>
-        {{ skipped }} {{ skipped === 1 ? 'student' : 'students' }}
-        {{ skipped === 1 ? 'already has' : 'already have' }} an I-9 in progress
-        or on file and will be skipped.
+        {{ skipped }} {{ skipped === 1 ? 'student' : 'students' }} will be
+        skipped. Only paid appointments at
+        <strong>Needs review</strong> qualify.
       </p>
+    }
+    @if (batchAction === 'Confirm existing I-9' && batchStudents.length) {
+      <ul class="i9-students" aria-label="Students to confirm">
+        @for (row of batchStudents; track row.user_id) {
+          <li>
+            {{ row.terms.student }}
+            @if (row.pid) {
+              · PID {{ row.pid }}
+            }
+          </li>
+        }
+      </ul>
+      <mat-checkbox [(ngModel)]="confirmedExisting">
+        I confirmed that a current UNC I-9 covers each listed student’s
+        continuous employment, including any required reverification.
+      </mat-checkbox>
     }
     <div class="buttons">
       <button
         mat-flat-button
-        [disabled]="busy || !invitations.length"
-        (click)="recordInvitations()">
-        Confirm recorded invitations</button
-      ><button mat-button (click)="preview.close()">Cancel</button>
+        [disabled]="
+          busy ||
+          !batchStudents.length ||
+          (batchAction === 'Confirm existing I-9' && !confirmedExisting)
+        "
+        (click)="submitI9()">
+        {{
+          batchAction === 'Initiate I-9'
+            ? 'Confirm recorded invitations'
+            : 'Confirm existing I-9'
+        }}
+      </button>
+      <button mat-button [disabled]="busy" (click)="preview.close()">
+        Cancel
+      </button>
     </div>
     @if (error) {
       <p role="alert">{{ error }}</p>

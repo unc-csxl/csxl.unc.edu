@@ -11,7 +11,7 @@
     ></mat-pane
   >
 } @else {
-  @if (term()?.hiring_deadline) {
+  @if (term()?.hiring_offers_enabled) {
     <hiring-workspace
       mode="student"
       [termId]="term()!.id"
@@ -19,7 +19,7 @@
         hasSubmittedApplication && showApplicationAssignmentCard()
       " />
   }
-  @if (showApplicationAssignmentCard() && !term()?.hiring_deadline) {
+  @if (showApplicationAssignmentCard() && !term()?.hiring_offers_enabled) {
     <mat-pane>
       <mat-card-header>
         <mat-card-title>{{ term()?.name }} Assignment</mat-card-title>
@@ -67,7 +67,7 @@
         </mat-card-content>
       }
     </mat-pane>
-  } @else if (!term()?.hiring_deadline || applicationWindowOpen()) {
+  } @else if (!term()?.hiring_offers_enabled || applicationWindowOpen()) {
     <form [formGroup]="formGroup" (ngSubmit)="onSubmit()">
       <mat-pane>
         <mat-card-header>

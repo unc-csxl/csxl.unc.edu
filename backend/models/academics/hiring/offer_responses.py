@@ -125,6 +125,20 @@ class StudentIdentity(OfferContact):
     id: int
 
 
+class AutomaticDraft(TypedDict):
+    course_site_id: int
+    course: str
+    user_id: int
+    student: str
+    application_review_id: int
+    level_id: int
+    level: str
+
+
+class AutomaticAssignmentResult(TypedDict):
+    drafts: list[AutomaticDraft]
+
+
 class CommandDetails(TypedDict, total=False):
     offer_id: int
     decision: str
@@ -132,6 +146,7 @@ class CommandDetails(TypedDict, total=False):
     terms: OfferTerms
     completion_id: int
     affected_ids: list[int]
+    automatic_drafts: list[AutomaticDraft]
     case_id: int
     case_revision: int
 

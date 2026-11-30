@@ -1,7 +1,7 @@
 """Definition of SQLAlchemy table-backed object mapping entity for Terms."""
 
 from typing import TYPE_CHECKING, Self
-from sqlalchemy import Integer, String, DateTime
+from sqlalchemy import CheckConstraint, DateTime, String, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ..entity_base import EntityBase
 from datetime import datetime
@@ -9,7 +9,8 @@ from ...models.academics.term import Term
 from ...models.academics.term_details import TermDetails
 
 if TYPE_CHECKING:
-    from .hiring.offer_workflow import HiringCycleEntity
+    from ..application_entity import ApplicationEntity
+    from .hiring.hiring_assignment_entity import HiringAssignmentEntity
     from .section_entity import SectionEntity
     from ..office_hours.course_site_entity import CourseSiteEntity
 
@@ -23,6 +24,12 @@ class TermEntity(EntityBase):
 
     # Name for the term table in the PostgreSQL database
     __tablename__ = "academics__term"
+    __table_args__ = (
+        CheckConstraint(
+            "hiring_offers_enabled OR hiring_deadline IS NULL",
+            name="term_hiring_deadline_requires_offers",
+        ),
+    )
 
     # Term properties (columns in the database table)
 
@@ -38,9 +45,11 @@ class TermEntity(EntityBase):
     # Ending date for the term
     end: Mapped[datetime] = mapped_column(DateTime)
     # Starting date for the application period
-    applications_open: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+    applications_open: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Ending date for the application period
-    applications_close: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+    applications_close: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    hiring_offers_enabled: Mapped[bool] = mapped_column(server_default=true())
+    hiring_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # NOTE: This field establishes a one-to-many relationship between the term and section tables.
     course_sections: Mapped[list["SectionEntity"]] = relationship(
@@ -64,8 +73,6 @@ class TermEntity(EntityBase):
         back_populates="term", cascade="all, delete"
     )
 
-    hiring_cycle: Mapped["HiringCycleEntity | None"] = relationship(lazy="selectin")
-
     @classmethod
     def from_model(cls, model: Term) -> Self:
         """
@@ -79,23 +86,15 @@ class TermEntity(EntityBase):
         return cls(
             id=model.id,
             name=model.name,
-            hiring_cycle=cls._new_hiring_cycle(model.id),
+            hiring_offers_enabled=model.hiring_offers_enabled,
+            hiring_deadline=model.hiring_deadline
+            if model.hiring_offers_enabled
+            else None,
             start=model.start,
             end=model.end,
             applications_open=model.applications_open,
             applications_close=model.applications_close,
         )
-
-    @staticmethod
-    def _new_hiring_cycle(term_id: str) -> "HiringCycleEntity | None":
-        from .hiring.offer_workflow import HiringCycleEntity
-        from datetime import timezone
-
-        if term_id == "27S":
-            return HiringCycleEntity(
-                default_deadline=datetime(2026, 12, 12, 5, tzinfo=timezone.utc)
-            )
-        return None
 
     def to_model(self) -> Term:
         """
@@ -107,9 +106,8 @@ class TermEntity(EntityBase):
         return Term(
             id=self.id,
             name=self.name,
-            hiring_deadline=self.hiring_cycle.default_deadline
-            if self.hiring_cycle
-            else None,
+            hiring_offers_enabled=self.hiring_offers_enabled,
+            hiring_deadline=self.hiring_deadline,
             start=self.start,
             end=self.end,
             applications_open=self.applications_open,
@@ -124,14 +122,6 @@ class TermEntity(EntityBase):
             TermDetails: `TermDetails` object from the entity
         """
         return TermDetails(
-            id=self.id,
-            name=self.name,
-            hiring_deadline=self.hiring_cycle.default_deadline
-            if self.hiring_cycle
-            else None,
-            start=self.start,
-            end=self.end,
-            applications_open=self.applications_open,
-            applications_close=self.applications_close,
+            **self.to_model().model_dump(),
             course_sections=[section.to_model() for section in self.course_sections],
         )

@@ -1,36 +1,12 @@
-.mat-mdc-row .mat-mdc-cell {
-  border-bottom: 1px solid transparent;
-  border-top: 1px solid transparent;
+mat-card-header {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mat-mdc-row {
   cursor: pointer;
 }
 
-.mat-mdc-row:hover .mat-mdc-cell {
-  border-color: white;
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.button-container button {
-  justify-content: space-between;
-  margin: 5px;
-}
-
-::ng-deep .mat-mdc-card-outlined {
-  max-width: 100% !important;
-  margin-right: 32px !important;
-}
-
-mat-card-header {
-  flex-direction: row;
-  justify-content: space-between;
+.mat-mdc-row:hover {
+  background-color: var(--mat-sys-surface-container);
 }

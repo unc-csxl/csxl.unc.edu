@@ -138,7 +138,15 @@ export class HiringService {
   }
 
   updateHiringLevel(level: HiringLevel): Observable<HiringLevel> {
-    return this.http.put<HiringLevel>(`/api/hiring/level`, level);
+    return this.http
+      .put<HiringLevel>(`/api/hiring/level`, level)
+      .pipe(
+        tap((saved) =>
+          this.hiringLevelsSignal.update((levels) =>
+            levels.map((item) => (item.id === saved.id ? saved : item))
+          )
+        )
+      );
   }
 
   createHiringAssignment(

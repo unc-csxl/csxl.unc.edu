@@ -593,6 +593,7 @@ export function registerEdgeCases(story) {
           .fill('COMP 227 coordinator confirmed enrollment.');
         await checked(f);
       });
+      await state(lead, id, 'Hiring Completed');
       await clock('2027-03-08T15:00:00Z');
       await action(
         lead,
@@ -676,6 +677,13 @@ export function registerEdgeCases(story) {
         payrollNote('University payroll adjusted through March 5.')
       );
       await ash.getByLabel('Include resolved cases').check();
+      await ash.waitForURL(
+        (url) => url.searchParams.get('resolved') === 'true'
+      );
+      await ash.reload();
+      await ash
+        .getByRole('tab', { name: 'Payroll changes', selected: true })
+        .waitFor();
       await item.getByText('Resolved', { exact: true }).waitFor();
       await item
         .getByText('University payroll adjusted through March 5.', {
@@ -1126,8 +1134,13 @@ export function registerEdgeCases(story) {
         assignments
       );
       await lead.setViewportSize({ width: 1280, height: 740 });
-      const filter = panel.getByLabel('Status filter');
-      await filter.selectOption('Offer Expired');
+      const filter = panel.getByRole('button', { name: /^Status filter,/ });
+      await filter.focus();
+      await filter.press('Enter');
+      await lead
+        .getByRole('menuitemradio', { name: 'All statuses', checked: true })
+        .waitFor();
+      await lead.getByRole('menuitemradio', { name: 'Offer Expired' }).click();
       await state(lead, expired, 'Offer Expired');
       assert.equal(await panel.locator('tbody.placement-row').count(), 1);
       assert.deepEqual(await headings(assignments), ['Inactive']);
@@ -1144,7 +1157,10 @@ export function registerEdgeCases(story) {
       await action(reese, preferred, 'Decline');
       await course(lead, '590');
       await summaryRow.getByText('$6,000.00 cost', { exact: true }).waitFor();
-      await filter.selectOption('Student Declined');
+      await filter.click();
+      await lead
+        .getByRole('menuitemradio', { name: 'Student Declined' })
+        .click();
       await state(lead, preferred, 'Student Declined');
       await button(panel, names.Reese).waitFor();
       await r.capture(
@@ -1283,7 +1299,14 @@ export function registerEdgeCases(story) {
       const { id, hr } = await acceptedJob(browser);
       await hireWithExistingI9(hr, id);
       const cole = await actor(browser, 'Cole', '/hiring/1/assignments');
-      await cole.getByLabel('Status filter').selectOption('Hiring Completed');
+      await cole.getByRole('button', { name: /^Status filter,/ }).click();
+      assert.equal(
+        await cole.getByRole('menuitemradio', { name: 'Draft' }).count(),
+        0
+      );
+      await cole
+        .getByRole('menuitemradio', { name: 'Hiring Completed' })
+        .click();
       const table = cole.getByRole('table', { name: 'Course hiring roster' });
       await table.getByRole('cell', { name: names.Maya }).waitFor();
       const link = button(cole.locator('hiring-workspace'), 'Download CSV');

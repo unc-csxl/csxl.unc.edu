@@ -2,7 +2,7 @@
 The Terms Service allows the API to manipulate terms data in the database.
 """
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,11 @@ from ...models.academics import Term
 from ...models.academics import TermDetails
 from ...models import User
 from ...entities.academics import TermEntity
+from ...entities import (
+    ApplicationReviewEntity,
+    HiringAssignmentEntity,
+)
+from ...entities.office_hours import CourseSiteEntity
 from ..permission import PermissionService
 
 from ...services.exceptions import ResourceNotFoundException
@@ -21,6 +26,21 @@ __copyright__ = "Copyright 2023"
 __license__ = "MIT"
 
 
+def lock_hiring_term(
+    session: Session, term_id: str, *, exclusive: bool = False
+) -> TermEntity:
+    """Serialize a workflow switch with assignment and instructor-preference writes."""
+    term = session.get(
+        TermEntity,
+        term_id,
+        with_for_update={"read": not exclusive},
+        populate_existing=True,
+    )
+    if term is None:
+        raise ResourceNotFoundException(f"Term with id: {term_id} does not exist.")
+    return term
+
+
 class TermService:
     """Service that performs all of the actions on the `Term` table"""
 
@@ -28,7 +48,7 @@ class TermService:
         self,
         session: Session = Depends(db_session),
         permission_svc: PermissionService = Depends(),
-    ):
+    ) -> None:
         """Initializes the database session."""
         self._session = session
         self._permission_svc = permission_svc
@@ -131,12 +151,17 @@ class TermService:
             subject, "academics.term.update", f"term/{term.id}"
         )
 
-        # Find the entity to update
-        term_entity = self._session.get(TermEntity, term.id)
-
-        # Raise an error if no entity was found
-        if term_entity is None:
-            raise ResourceNotFoundException(f"Term with id: {term.id} does not exist.")
+        term_entity = lock_hiring_term(self._session, term.id, exclusive=True)
+        if (
+            "hiring_offers_enabled" in term.model_fields_set
+            and term.hiring_offers_enabled != term_entity.hiring_offers_enabled
+        ):
+            self._require_no_hiring_activity(term.id)
+            term_entity.hiring_offers_enabled = term.hiring_offers_enabled
+        if not term_entity.hiring_offers_enabled:
+            term_entity.hiring_deadline = None
+        elif "hiring_deadline" in term.model_fields_set:
+            term_entity.hiring_deadline = term.hiring_deadline
 
         # Update the entity
         term_entity.name = term.name
@@ -151,6 +176,27 @@ class TermService:
         # Return edited object
         return term_entity.to_details_model()
 
+    def _require_no_hiring_activity(self, term_id: str) -> None:
+        assignments = select(HiringAssignmentEntity.id).where(
+            HiringAssignmentEntity.term_id == term_id
+        )
+        preferences = (
+            select(ApplicationReviewEntity.id)
+            .join(
+                CourseSiteEntity,
+                CourseSiteEntity.id == ApplicationReviewEntity.course_site_id,
+            )
+            .where(
+                CourseSiteEntity.term_id == term_id,
+                ApplicationReviewEntity.desired_level_id.is_not(None),
+            )
+        )
+        if self._session.scalar(select(assignments.exists() | preferences.exists())):
+            raise HTTPException(
+                409,
+                "This term already has assignments or hiring-level preferences. Its hiring records must be preserved.",
+            )
+
     def delete(self, subject: User, id: str) -> None:
         """Deletes a term.
 
@@ -162,12 +208,9 @@ class TermService:
         # Check if user has admin permissions
         self._permission_svc.enforce(subject, "academics.term.delete", f"term/{id}")
 
-        # Find the entity to delete
-        term_entity = self._session.get(TermEntity, id)
-
-        # Raise an error if no entity was found
-        if term_entity is None:
-            raise ResourceNotFoundException(f"Term with id: {id} does not exist.")
+        term_entity = lock_hiring_term(self._session, id, exclusive=True)
+        if term_entity.hiring_offers_enabled:
+            self._require_no_hiring_activity(id)
 
         # Delete and commit changes
         self._session.delete(term_entity)

@@ -25,12 +25,6 @@
   align-items: center;
   font-weight: 500;
 }
-.filter-label select {
-  width: auto;
-  min-width: 9rem;
-  border-radius: 22px;
-  padding: 8px 14px;
-}
 .filters input[type='search'] {
   border-radius: 22px;
   padding-inline: 15px;

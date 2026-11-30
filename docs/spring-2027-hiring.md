@@ -2,6 +2,14 @@
 
 For terms using individual offers, the hiring lead releases each placement from its course on Hiring Admin. Earlier terms keep their existing rosters, rates and exports.
 
+## Term settings and hiring levels
+
+New terms created in Academics use individual TA offers by default. The term editor shows the workflow and an optional default response deadline in Eastern time. A hiring lead can open **Hiring → Actions → Edit Term Deadlines** for the selected term. A term administrator can switch workflows before the term has assignments or instructor hiring-level preferences. A blank default lets the lead enter the response deadline when releasing each offer. Editing the default applies to future releases.
+
+The academic term stores the workflow in `hiring_offers_enabled` and the default response deadline in `hiring_deadline`. Migration `a27c20261130` copies existing cycle settings onto their terms and drops the cycle table. For deployment, drain the previous app version, run the migration from the new image, then serve requests from that image. To roll back, set a default deadline on every offer-enabled term before downgrading. The previous schema requires one for each cycle.
+
+**Hiring → Actions → Edit Hiring Levels** lists active and inactive levels in separate tabs. The Workflow column shows which terms can use each level. Instructors see eligible active levels for the applicant’s classification, ordered by load, with credit first at the same load. The Fall 2026 five-hour COMP 227 level carries zero paid load and semester pay. Its course-credit designation sends new acceptances to enrollment confirmation.
+
 ## Appointments and decisions
 
 | Actor | Workflow |
@@ -9,8 +17,14 @@ For terms using individual offers, the hiring lead releases each placement from 
 | Instructor | Rank applicants on **Preferences**. The default is the active paid 1.0 level for the application classification. An alternate level belongs to that course review and carries into the coordinator’s draft. An applicant’s higher-ranked selections include the listed instructors and their emails. |
 | Hiring coordinator | Expand the course, reserve a draft from a preference or assign by PID, then use **Actions → Send offer**. The course row shows projected cost across active placements. The instructor emails the student after release. |
 | Student | **Review offer** on the home page opens the terms and decision buttons. Multiple pending offers open the inbox. **Profile → My TA Offers** includes earlier semesters. Each student, including a guaranteed PhD TA, confirms their own decision for each appointment. |
-| HR | Open **Hiring → HR Onboarding → Appointments**. Record term I-9 milestones, enter position numbers and ePARs, and confirm each paid hire individually. **Payroll changes** lists accepted paid level changes and resignations that need follow-up. |
+| HR | Open **Hiring → HR Onboarding → Appointments**. Select paid appointments to **Record invitations** or **Confirm existing I-9** for students at **Needs review**. Each student’s I-9 covers their eligible paid appointments in the term. Enter position numbers and ePARs and confirm each hire individually. **Payroll changes** lists accepted paid level changes and resignations that need follow-up. |
 | Credit coordinator and hiring lead | The credit coordinator confirms COMP 227 enrollment outside CSXL. The hiring lead records that confirmation on the appointment. Course credit has its own completion path. |
+
+In **HR Onboarding**, apply the appointment filters and copy the browser URL to share that results page with another authorized staff member. The link retains the term, search, applied filters, page and page size. The **Payroll changes** tab also remembers **Include resolved cases**.
+
+Choose **Hiring → Actions → Automatic Assignment** to preview which preferred applicants fit each course’s remaining coverage. Select **Create drafts** to save the assignments and see the actual student, course and hiring level for each. Existing active appointments count toward coverage and reserve those students. The action skips previous placements for the same student and course, including declined and ended offers. Each course stops at the first unassigned preferred applicant whose level exceeds its available coverage. When two courses have room for the same student, the student’s highest-ranked course wins. Tied or unranked choices use course site ID for a repeatable result. Drafts stay private until a coordinator releases them.
+
+To open every draft in a semester, select the term in Hiring and choose **Actions → Release all Drafts to Open**. Review the count and the shared response deadline, then choose **Release offers**. Each student can immediately respond in **My TA Offers**. If the draft list changes during review, the dialog refreshes the count for confirmation.
 
 The response window starts at publication. The first Spring 2027 deadline is December 11, 2026 at 11:59 p.m. Eastern. A lead can extend an open offer, reopen an expired offer after confirming the work is available, or send a backup offer with its own deadline. Changing the term default applies to future publications.
 
@@ -39,7 +53,7 @@ For paid positions, recording the invitation, the Section 1 signature or the Sec
 
 The **Cleared to Work** roster group includes paid appointments once Section 1 is signed or HR confirms an existing I-9. Credit appointments enter the group on enrollment confirmation. HR can select **Hired → Confirm Student Hired** after Section 2 certification or confirmation of an existing I-9. The instructor guide directs instructors to check **Hiring Completed** on the individual row before assigning duties.
 
-## Launch
+## Original Spring 2027 launch
 
 Run this read-only query to check the Spring inventory.
 
@@ -52,9 +66,9 @@ GROUP BY status;
 
 An empty result is the launch baseline. If the query returns placements, review them with the hiring leads before proceeding. The migration takes a table lock and checks the inventory again before changing the schema.
 
-1. Run `alembic upgrade head` from revision `b27e20261108`. Revision `f32720261128` adds the offer, history, term I-9 and payroll records and the three Spring UTA levels. Creating the Spring term after the migration also supplies its cycle settings.
+1. Revision `f32720261128` introduced the offer, history, term I-9 and payroll records. The follow-on revision `a27c20261130` consolidates identical paid UTA rates and reuses the original COMP 227 level when the migration-created credit level is unused. It also permits an enabled term to have no default deadline.
 2. Verify `hiring.admin` for hiring leads, `hiring.onboarding` for paid-onboarding staff and `hiring.summary` for summary readers. Course-site instructor membership covers the site’s sections. Delegated progress and preference editing use the site’s assignment read permission and site-scoped `hiring.rank` permission respectively.
-3. Confirm the response deadline on Hiring Admin before releasing individual offers.
+3. Confirm the term’s response deadline in **Actions → Edit Term Deadlines** before releasing individual offers.
 
 ## Run the stories locally
 

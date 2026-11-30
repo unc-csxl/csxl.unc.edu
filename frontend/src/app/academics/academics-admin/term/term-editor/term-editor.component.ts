@@ -7,170 +7,132 @@
  * @license MIT
  */
 
-import { Component, inject } from '@angular/core';
-import {
-  ActivatedRoute,
-  ActivatedRouteSnapshot,
-  CanActivateFn,
-  Route,
-  Router,
-  RouterStateSnapshot
-} from '@angular/router';
-import { FormBuilder, FormControl, Validators } from '@angular/forms';
-import { PermissionService } from 'src/app/permission.service';
-import { profileResolver } from 'src/app/profile/profile.resolver';
-import { termResolver } from 'src/app/academics/academics.resolver';
-import { Term } from 'src/app/academics/academics.models';
-import { MatSnackBar } from '@angular/material/snack-bar';
-import { AcademicsService } from 'src/app/academics/academics.service';
-import { Profile } from 'src/app/models.module';
 import { DatePipe } from '@angular/common';
+import { Component, inject } from '@angular/core';
+import { FormBuilder, Validators } from '@angular/forms';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { ActivatedRoute, CanActivateFn, Route, Router } from '@angular/router';
+import { combineLatest, firstValueFrom, map } from 'rxjs';
+import { Term, TermInput } from 'src/app/academics/academics.models';
+import { termResolver } from 'src/app/academics/academics.resolver';
+import { AcademicsService } from 'src/app/academics/academics.service';
+import {
+  localMinute,
+  message,
+  OfferWorkflowService,
+  toInstant
+} from 'src/app/hiring/offers/offer-workflow.service';
+import { PermissionService } from 'src/app/permission.service';
 
-const canActivateEditor: CanActivateFn = (
-  route: ActivatedRouteSnapshot,
-  state: RouterStateSnapshot
-) => {
-  /** Determine if page is viewable by user based on permissions */
-
-  let id: string = route.params['id'];
-
-  if (id === 'new') {
-    return inject(PermissionService).check('academics.term.create', 'term');
-  } else {
-    return inject(PermissionService).check(
-      'academics.term.update',
-      `term/${id}`
-    );
-  }
+const canActivateEditor: CanActivateFn = (route) => {
+  const id = route.params['id'];
+  const permissions = inject(PermissionService);
+  return id === 'new'
+    ? permissions.check('academics.term.create', 'term/')
+    : combineLatest([
+        permissions.check('academics.term.update', `term/${id}`),
+        permissions.check('hiring.admin', '*')
+      ]).pipe(map(([termEditor, hiringLead]) => termEditor || hiringLead));
 };
+
 @Component({
   selector: 'app-term-editor',
   templateUrl: './term-editor.component.html',
   standalone: false
 })
 export class TermEditorComponent {
-  /** Route information to be used in the Routing Module */
-  public static Route: Route = {
+  static Route: Route = {
     path: 'term/edit/:id',
     component: TermEditorComponent,
     title: 'Term Editor',
     canActivate: [canActivateEditor],
-    resolve: {
-      profile: profileResolver,
-      term: termResolver
-    }
+    resolve: { term: termResolver }
   };
+  private route = inject(ActivatedRoute);
+  private router = inject(Router);
+  private academics = inject(AcademicsService);
+  private offers = inject(OfferWorkflowService);
+  private snackBar = inject(MatSnackBar);
+  private dates = inject(DatePipe);
+  private builder = inject(FormBuilder).nonNullable;
+  readonly term = this.route.snapshot.data['term'] as Term;
+  readonly termId = this.route.snapshot.params['id'] as string;
+  readonly hiringOnly =
+    this.termId !== 'new' &&
+    !inject(PermissionService).checkSignal(
+      'academics.term.update',
+      `term/${this.termId}`
+    );
+  private readonly fromHiring =
+    this.hiringOnly ||
+    this.route.snapshot.queryParamMap.get('from') === 'hiring';
+  readonly returnLink = this.fromHiring
+    ? '/hiring/admin'
+    : '/academics/admin/term';
+  readonly returnParams = this.fromHiring ? { term: this.termId } : {};
+  saving = false;
 
-  /** Store the currently-logged-in user's profile.  */
-  public profile: Profile | null = null;
-
-  /** Store the term.  */
-  public term: Term;
-
-  /** Store the term id. */
-  termId: string = 'new';
-
-  /** Add validators to the form */
-  id = new FormControl('', [Validators.required]);
-  name = new FormControl('', [Validators.required]);
-  start = new FormControl('', [Validators.required]);
-  end = new FormControl('', [Validators.required]);
-  applications_open = new FormControl('', [Validators.required]);
-  applications_close = new FormControl('', [Validators.required]);
-
-  /** Term Editor Form */
-  public termForm = this.formBuilder.group({
-    id: this.id,
-    name: this.name,
-    start: this.start,
-    end: this.end,
-    applications_open: this.applications_open,
-    applications_close: this.applications_close
+  readonly termForm = this.builder.group({
+    id: [this.term.id, Validators.required],
+    name: [this.term.name, Validators.required],
+    start: [this.localTime(this.term.start), Validators.required],
+    end: [this.localTime(this.term.end), Validators.required],
+    applications_open: this.localTime(this.term.applications_open),
+    applications_close: this.localTime(this.term.applications_close),
+    hiring_offers_enabled: this.term.hiring_offers_enabled,
+    hiring_deadline: this.term.hiring_deadline
+      ? localMinute(this.term.hiring_deadline, true)
+      : ''
   });
 
-  /** Constructs the term editor component */
-  constructor(
-    private route: ActivatedRoute,
-    private router: Router,
-    protected formBuilder: FormBuilder,
-    protected snackBar: MatSnackBar,
-    private academicsService: AcademicsService,
-    private datePipe: DatePipe
-  ) {
-    /** Initialize data from resolvers. */
-    const data = this.route.snapshot.data as {
-      profile: Profile;
-      term: Term;
-    };
-    this.profile = data.profile;
-    this.term = data.term;
-
-    console.log(data.term);
-
-    /** Get id from the url */
-    this.termId = this.route.snapshot.params['id'];
-
-    /** Set term form data */
-    this.termForm.setValue({
-      id: this.termId == 'new' ? '' : this.term.id,
-      name: this.term.name,
-      start: this.datePipe.transform(this.term.start, 'yyyy-MM-ddTHH:mm'),
-      end: this.datePipe.transform(this.term.end, 'yyyy-MM-ddTHH:mm'),
-      applications_open: this.datePipe.transform(
-        this.term.applications_open,
-        'yyyy-MM-ddTHH:mm'
-      ),
-      applications_close: this.datePipe.transform(
-        this.term.applications_close,
-        'yyyy-MM-ddTHH:mm'
-      )
-    });
+  private localTime(value: Date): string {
+    return this.dates.transform(value, 'yyyy-MM-ddTHH:mm') ?? '';
   }
 
-  /** Event handler to handle submitting the Update Term Form.
-   * @returns {void}
-   */
-  onSubmit(): void {
-    if (this.termForm.valid) {
-      Object.assign(this.term, this.termForm.value);
-
-      if (this.termId == 'new') {
-        this.academicsService.createTerm(this.term).subscribe({
-          next: (term) => this.onSuccess(term),
-          error: (err) => this.onError(err)
+  async onSubmit(): Promise<void> {
+    if (this.saving || (!this.hiringOnly && this.termForm.invalid)) return;
+    const fields = this.termForm.getRawValue();
+    this.saving = true;
+    try {
+      const deadline =
+        fields.hiring_offers_enabled && fields.hiring_deadline
+          ? toInstant(fields.hiring_deadline, true)
+          : null;
+      if (this.hiringOnly) {
+        await this.offers.write('PUT', `admin/${this.term.id}/settings`, {
+          default_deadline: deadline
         });
       } else {
-        this.academicsService.updateTerm(this.term).subscribe({
-          next: (term) => this.onSuccess(term),
-          error: (err) => this.onError(err)
-        });
+        const { hiring_offers_enabled, hiring_deadline, ...academicFields } =
+          fields;
+        const creating = this.termId === 'new';
+        const input: TermInput = {
+          ...academicFields,
+          applications_open: fields.applications_open || null,
+          applications_close: fields.applications_close || null
+        };
+        if (creating || this.termForm.controls.hiring_offers_enabled.dirty)
+          input.hiring_offers_enabled = hiring_offers_enabled;
+        if (creating || this.termForm.controls.hiring_deadline.dirty)
+          input.hiring_deadline = deadline;
+        await firstValueFrom(
+          creating
+            ? this.academics.createTerm(input)
+            : this.academics.updateTerm(input)
+        );
       }
+      await this.router.navigate([this.returnLink], {
+        queryParams: this.returnParams
+      });
+      this.snackBar.open(
+        this.hiringOnly ? 'Offer deadline saved' : 'Term saved',
+        '',
+        { duration: 2000 }
+      );
+    } catch (error: unknown) {
+      this.snackBar.open(message(error), 'Close');
+    } finally {
+      this.saving = false;
     }
-  }
-
-  /** Opens a confirmation snackbar when a course is successfully updated.
-   * @returns {void}
-   */
-  private onSuccess(term: Term): void {
-    this.router.navigate(['/academics/admin/term']);
-
-    let message: string =
-      this.termId === 'new' ? 'Term Created' : 'Term Updated';
-
-    this.snackBar.open(message, '', { duration: 2000 });
-  }
-
-  /** Opens a snackbar when there is an error updating a course.
-   * @returns {void}
-   */
-  private onError(err: any): void {
-    let message: string =
-      this.termId === 'new'
-        ? 'Error: Course Not Created'
-        : 'Error: Course Not Updated';
-
-    this.snackBar.open(message, '', {
-      duration: 2000
-    });
   }
 }

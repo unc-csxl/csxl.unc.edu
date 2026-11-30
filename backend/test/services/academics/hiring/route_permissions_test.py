@@ -21,7 +21,6 @@ from backend.api.academics import hiring_offers
 from backend.database import db_session
 from backend.entities import (
     HiringAssignmentEntity,
-    HiringCycleEntity,
     IssuedOfferEntity,
     PermissionEntity,
     RoleEntity,
@@ -30,7 +29,7 @@ from backend.entities import (
 from backend.main import app
 from backend.models.academics.hiring.hiring_assignment import HiringAssignmentStatus
 from backend.services.academics import offer_records
-from backend.test.hiring_stories.seed import actors, terms
+from backend.test.hiring_stories.seed import actors, enable_offers, terms
 
 DEADLINE = "2026-12-15T05:00:00Z"
 
@@ -46,11 +45,7 @@ def request_as(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[RequestAs]:
     terms(session)
-    session.add(
-        HiringCycleEntity(
-            term_id="27S", default_deadline=datetime.fromisoformat(DEADLINE)
-        )
-    )
+    enable_offers(session, "27S", datetime.fromisoformat(DEADLINE))
     actors(session)
     session.commit()
     monkeypatch.setattr(
@@ -162,6 +157,7 @@ def test_staff_reads_exports_and_course_grants(
     leads, staff_summary = {"Cece"}, {"Tatyana", "Reese"}
     for path, allowed in [
         ("admin/27S", leads),
+        ("admin/27S/release-drafts", leads),
         ("admin/course/1", leads),
         ("admin/student/710000007/identity", leads),
         ("admin/27S/student/7/assignments", leads),
@@ -440,16 +436,12 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(
             ).status_code
             == 403
         )
-        assert (
-            request_as(
-                actor, "POST", "hiring/hr/27S/payroll-edits", json=[]
-            ).status_code
-            == 403
-        )
-        assert (
-            request_as(actor, "POST", "hiring/hr/27S/invitations", json=[]).status_code
-            == 403
-        )
+        for batch in ("payroll-edits", "invitations", "existing-i9-confirmations"):
+            denied = request_as(actor, "POST", "hiring/hr/27S/" + batch, json=[])
+            assert (
+                denied.status_code == 403
+                and denied.headers.get("X-CSXL-Permission-Denied") == "true"
+            )
     assert (
         request_as(
             "Tatyana", "PATCH", assignment + "/onboarding", json=payroll
@@ -488,6 +480,30 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(
             value not in response.text
             for value in ("TEST-POS", "TEST-EPAR", "Private payroll memo")
         )
+    hr_queue = request_as("Tatyana", "GET", "hiring/summary/27S").json()["items"][0]
+    existing_path = "hiring/hr/27S/existing-i9-confirmations"
+    item = {
+        "id": draft["id"],
+        "revision": hr_queue["revision"],
+        "offer_id": hr_queue["offer_id"],
+        "command_key": str(uuid4()),
+    }
+    assert request_as("Tatyana", "POST", existing_path, json=[item]).status_code == 422
+    asserted = [{**item, "confirmed": True}]
+    result = request_as("Tatyana", "POST", existing_path, json=asserted)
+    assert result.status_code == 200 and result.json()[0]["affected_ids"] == [
+        draft["id"]
+    ]
+    assert (
+        request_as("Tatyana", "POST", existing_path, json=asserted).json()
+        == result.json()
+    )
+    assert (
+        request_as("Tatyana", "GET", "hiring/summary/27S").json()["items"][0][
+            "i9_stage"
+        ]
+        == "Existing I-9 confirmed"
+    )
     # A separately delegated conflict checker sees matching information only.
     session.add(
         PermissionEntity(user_id=9, action="hiring.conflict_check", resource="*")
@@ -519,6 +535,112 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(
     }
 
 
+def test_automatic_assignment_only_allows_coordinators_and_runs_current_selections(
+    request_as: RequestAs,
+) -> None:
+    path = "hiring/admin/27S/automatic-assignment"
+    cmd = {"command_key": str(uuid4())}
+    for actor in ("Tatyana", "Reese", "Ina", "Maya"):
+        for method in ("GET", "POST"):
+            response = request_as(
+                actor, method, path, json=cmd if method == "POST" else None
+            )
+            assert (
+                response.status_code == 403
+                and response.headers["X-CSXL-Permission-Denied"] == "true"
+            )
+    for method in ("GET", "POST"):
+        assert (
+            request_as(
+                "Cece",
+                method,
+                path.replace("27S", "26F"),
+                json=cmd if method == "POST" else None,
+            ).status_code
+            == 409
+        )
+    # The route fixture has only graduate levels. Give the preferred undergraduate a usable default.
+    level = request_as(
+        "Cece",
+        "POST",
+        "hiring/level",
+        json={
+            "title": "10h UTA",
+            "salary": 2000,
+            "load": 1,
+            "classification": "UG",
+            "is_active": True,
+        },
+    )
+    assert level.status_code == 200, level.text
+    preview = request_as("Cece", "GET", path)
+    assert preview.status_code == 200
+    assert [(d["student"], d["course"]) for d in preview.json()["drafts"]] == [
+        ("Reese Reader", "COMP 590")
+    ]
+    manual = request_as(
+        "Montek",
+        "POST",
+        "hiring/assignment",
+        json={
+            **cmd,
+            "term_id": "27S",
+            "course_site_id": 1,
+            "user_id": 10,
+            "level_id": level.json()["id"],
+        },
+    )
+    assert manual.status_code == 200
+    assert request_as("Cece", "POST", path, json=cmd).json() == {"drafts": []}
+    assert request_as("Reese", "GET", "hiring/offers/mine").json() == []
+
+
+def test_bulk_release_requires_hiring_administration_and_opens_a_student_offer(
+    request_as: RequestAs,
+) -> None:
+    draft = request_as(
+        "Cece",
+        "POST",
+        "hiring/assignment",
+        json={
+            "command_key": str(uuid4()),
+            "term_id": "27S",
+            "course_site_id": 1,
+            "user_id": 7,
+            "level_id": 1,
+        },
+    )
+    assert draft.status_code == 200
+    path = "hiring/admin/27S/release-drafts"
+    preview = request_as("Cece", "GET", path).json()
+    assert preview["count"] == 1
+    cmd = {
+        "command_key": str(uuid4()),
+        "draft_signature": preview["draft_signature"],
+        "deadline": DEADLINE,
+    }
+    for actor in ("Tatyana", "Reese", "Ina", "Maya"):
+        response = request_as(actor, "POST", path, json=cmd)
+        assert (
+            response.status_code == 403
+            and response.headers["X-CSXL-Permission-Denied"] == "true"
+        )
+    assert (
+        request_as("Cece", "GET", "hiring/admin/26F/release-drafts").status_code == 409
+    )
+    assert (
+        request_as(
+            "Cece", "POST", "hiring/admin/26F/release-drafts", json=cmd
+        ).status_code
+        == 409
+    )
+    result = request_as("Cece", "POST", path, json=cmd)
+    assert result.status_code == 200 and result.json() == {"released_count": 1}
+    assert request_as("Cece", "POST", path, json=cmd).json() == result.json()
+    student = request_as("Maya", "GET", "hiring/offers/mine").json()[0]
+    assert student["id"] == draft.json()["id"] and student["status"] == "Offer Open"
+
+
 def test_legacy_instructor_export_matches_released_roster(
     request_as: RequestAs, session: Session
 ) -> None:
@@ -539,3 +661,94 @@ def test_legacy_instructor_export_matches_released_roster(
     session.commit()
     assert request_as("Ina", "GET", "hiring/assignments/20").json()["items"] == []
     assert exported() == []
+
+
+def test_term_workflow_default_deadline_and_permissions(
+    request_as: RequestAs, session: Session
+) -> None:
+    session.add(PermissionEntity(user_id=2, action="academics.term.*", resource="*"))
+    session.commit()
+    path = "academics/term"
+    payload = {
+        "id": "27F",
+        "name": "Fall 2027",
+        "start": "2027-08-15",
+        "end": "2027-12-20",
+    }
+    assert request_as("Cece", "POST", path, json=payload).status_code == 403
+    created = request_as("Montek", "POST", path, json=payload)
+    assert created.status_code == 200, created.text
+    assert (
+        created.json()["hiring_offers_enabled"]
+        and created.json()["hiring_deadline"] is None
+    )
+    assert request_as(None, "GET", path + "/27F").json()["hiring_offers_enabled"]
+    # A hiring lead retains access to the offer deadline alone.
+    settings = "hiring/admin/27F/settings"
+    assert (
+        request_as(
+            "Maya", "PUT", settings, json={"default_deadline": DEADLINE}
+        ).status_code
+        == 403
+    )
+    assert (
+        request_as(
+            "Cece", "PUT", settings, json={"default_deadline": DEADLINE}
+        ).status_code
+        == 200
+    )
+    assert request_as("Cece", "PUT", path, json=payload).status_code == 403
+    # An older client updating ordinary term fields preserves the deadline and mode.
+    updated = request_as("Montek", "PUT", path, json=payload)
+    assert updated.status_code == 200 and updated.json()["hiring_deadline"] == DEADLINE
+    disabled = request_as(
+        "Montek", "PUT", path, json={**payload, "hiring_offers_enabled": False}
+    )
+    assert disabled.status_code == 200 and not disabled.json()["hiring_offers_enabled"]
+    assert disabled.json()["hiring_deadline"] is None
+    assert (
+        request_as("Montek", "PUT", path, json=payload).json()["hiring_offers_enabled"]
+        is False
+    )
+    assert (
+        request_as(
+            "Cece", "PUT", settings, json={"default_deadline": DEADLINE}
+        ).status_code
+        == 409
+    )
+    enabled = request_as(
+        "Montek",
+        "PUT",
+        path,
+        json={**payload, "hiring_offers_enabled": True, "hiring_deadline": DEADLINE},
+    )
+    assert enabled.status_code == 200 and enabled.json()["hiring_deadline"] == DEADLINE
+    assert (
+        request_as("Cece", "PUT", settings, json={"default_deadline": None}).status_code
+        == 200
+    )
+    legacy = request_as(None, "GET", path + "/26F").json()
+    assert not legacy["hiring_offers_enabled"]
+    # Its completed Fall assignment keeps that term in the historical workflow.
+    assert (
+        request_as(
+            "Montek", "PUT", path, json={**legacy, "hiring_offers_enabled": True}
+        ).status_code
+        == 409
+    )
+    # Deleting an enabled term cannot cascade through its hiring records.
+    level = request_as("Cece", "GET", "hiring/level").json()[0]["id"]
+    draft = request_as(
+        "Cece",
+        "POST",
+        "hiring/assignment",
+        json={
+            "command_key": str(uuid4()),
+            "term_id": "27S",
+            "course_site_id": 1,
+            "level_id": level,
+            "user_id": 7,
+        },
+    )
+    assert draft.status_code == 200, draft.text
+    assert request_as("Montek", "DELETE", path + "/27S").status_code == 409

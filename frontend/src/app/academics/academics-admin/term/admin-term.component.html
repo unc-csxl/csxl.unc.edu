@@ -32,6 +32,16 @@
                 </div>
               </td>
             </ng-container>
+            <ng-container matColumnDef="hiring">
+              <th mat-header-cell *matHeaderCellDef>TA hiring workflow</th>
+              <td mat-cell *matCellDef="let term">
+                {{
+                  term.hiring_offers_enabled
+                    ? 'Individual offers'
+                    : 'Legacy hiring'
+                }}
+              </td>
+            </ng-container>
             <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: displayedColumns"></tr>
           </table>

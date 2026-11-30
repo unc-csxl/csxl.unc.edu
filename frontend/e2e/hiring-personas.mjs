@@ -247,6 +247,11 @@ const books = [
         from(27, 'Read the coordinator’s grouped assignments')
       ),
       chapter(
+        'Preview and create automatic assignments',
+        'Cece checks which preferred applicants fit the remaining course coverage and confirms the private drafts.',
+        40
+      ),
+      chapter(
         'Draft a direct assignment for an existing user',
         'Sam has a CSXL account and did not apply. Montek starts from COMP 301, looks up the PID, and reserves a PhD appointment.',
         from(
@@ -277,6 +282,11 @@ const books = [
           'Release the individual offer',
           'Verify that the offer is open'
         )
+      ),
+      chapter(
+        'Release all drafts for a term',
+        'Cece confirms the semester, draft count and shared deadline before opening offers across courses.',
+        39
       ),
       chapter(
         'Extend an open offer’s deadline',
@@ -439,6 +449,11 @@ const books = [
       )
     ],
     extra: [
+      chapter(
+        'Confirm existing I-9 records in bulk',
+        'Tatyana verifies returning students in UNC’s I-9 system, reviews which students and appointments are covered, and records the confirmations together.',
+        38
+      ),
       chapter(
         'Record one I-9 for two paid appointments',
         'Two half-load appointments belong to Sam. Tatyana records one invitation and one set of Section 1 and Section 2 milestones for both.',

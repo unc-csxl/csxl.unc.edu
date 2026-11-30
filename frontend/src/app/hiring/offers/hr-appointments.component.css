@@ -66,6 +66,12 @@
   margin-bottom: 6px;
   border-radius: 6px;
 }
+.i9-students {
+  max-height: 25dvh;
+  overflow-y: auto;
+  margin-block: 8px;
+  padding-inline-start: 24px;
+}
 th {
   position: sticky;
   top: 0;

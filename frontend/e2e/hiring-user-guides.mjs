@@ -155,7 +155,7 @@ const coordinator = {
         [
           'For Maya in COMP 211, select **10h UTA** in **Hiring level** and choose **Save Draft**. Hours and compensation come from the selected level. A five-hour preference, for example, can preselect **5h UTA**.',
           'Check the saved row for **Draft**, the intended level and semester compensation. Maya’s example shows 10h UTA and $2,000. A draft is private and has no running response window.',
-          'Plan the response date before release. The term default is under **Actions → Set default offer deadline**. Review the individual deadline in the next step.'
+          'Plan the response date before release. The term default is under **Actions → Edit Term Deadlines**. Review the individual deadline in the next step.'
         ],
         shot(
           1,
@@ -235,8 +235,42 @@ const coordinator = {
     ),
     section(
       'Exceptions and additional hiring scenarios',
+      page(
+        'Backfill drafts from instructor preferences',
+        [
+          'In the selected term, choose **Actions → Automatic Assignment**. Review the proposed student, course and hiring level for each draft. Students already assigned in the term are skipped. Each course stops when the next unassigned selection exceeds its remaining coverage.',
+          'Choose **Create drafts** to save the placements. The results list shows the drafts created. Choose **Close** to return to the course table. Release offers when ready.'
+        ],
+        shot(
+          40,
+          'Preview preferred applicants within coverage',
+          'Review the proposed courses and levels.'
+        ),
+        shot(
+          40,
+          'Read the saved automatic assignments',
+          'Check the assignments that were created.'
+        )
+      ),
       ...group(
         'COMP 227 credit',
+        page(
+          'Release all drafts for a term',
+          [
+            'In Hiring, select the semester and choose **Actions → Release all Drafts to Open**. Check the term and the number of draft assignments across its courses.',
+            'Review or enter the shared **Respond through (Eastern)** deadline. Choose **Release offers** to open the offers immediately, then contact the students. Cancel returns to Hiring with the drafts still private.'
+          ],
+          shot(
+            39,
+            'Open the term-wide release action',
+            'Choose the release action for the selected term.'
+          ),
+          shot(
+            39,
+            'Confirm the term and response deadline',
+            'Review the count and deadline before releasing the offers.'
+          )
+        ),
         page(
           'Create an appointment for COMP 227 credit',
           [
@@ -840,6 +874,23 @@ const payroll = {
             35,
             'Review a hire with a missing ePAR',
             'The red ePAR warning identifies the outstanding identifier.'
+          )
+        ),
+        page(
+          'Confirm existing I-9 records in bulk',
+          [
+            'Select the paid appointments and choose **Confirm existing I-9**. Check the names and PIDs of the returning students against their current UNC records, including continuity of employment and any applicable reverification.',
+            'Review how many appointments are covered, including those outside the current filters. Students whose I-9 is already in progress or verified are skipped. Confirm, then check for **Existing I-9 confirmed**. Use **Hired** separately when each appointment is ready.'
+          ],
+          shot(
+            38,
+            'Select the returning students’ appointments',
+            'The bulk actions appear above the selected course rows.'
+          ),
+          shot(
+            38,
+            'Review the existing I-9 records in bulk',
+            'The preview identifies the students, covered appointments and skipped selections.'
           )
         ),
         page(

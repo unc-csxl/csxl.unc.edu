@@ -1,0 +1,50 @@
+<h2 mat-dialog-title>Release all Drafts to Open</h2>
+<mat-dialog-content>
+  @if (preview(); as batch) {
+    @if (batch.count) {
+      <p>
+        Release
+        <strong
+          >{{ batch.count }} draft
+          {{ batch.count === 1 ? 'assignment' : 'assignments' }}</strong
+        >
+        across all courses in <strong>{{ term.name }}</strong
+        >? Each offer will open immediately. Students can accept or decline
+        through the deadline below.
+      </p>
+      <mat-form-field appearance="outline" class="w-full">
+        <mat-label>Respond through (Eastern)</mat-label>
+        <input
+          matInput
+          type="datetime-local"
+          required
+          [ngModel]="deadline()"
+          (ngModelChange)="changeDeadline($event)"
+          [disabled]="busy()" />
+      </mat-form-field>
+      <p>Contact students outside CSXL to announce the offers.</p>
+    } @else {
+      <p>There are no draft assignments to release for {{ term.name }}.</p>
+    }
+  } @else if (!error()) {
+    <p role="status">Checking draft assignments for {{ term.name }}…</p>
+  }
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button [mat-dialog-close]="undefined" [disabled]="busy()">
+    Cancel
+  </button>
+  @if (preview()?.count) {
+    <button
+      mat-flat-button
+      [disabled]="busy() || !deadline()"
+      (click)="release()">
+      Release offers
+    </button>
+  } @else if (!preview() && error()) {
+    <button mat-button (click)="loadPreview()">Retry</button>
+  }
+</mat-dialog-actions>

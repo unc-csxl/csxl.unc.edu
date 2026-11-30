@@ -5,12 +5,14 @@ import {
   OnChanges,
   OnDestroy,
   QueryList,
+  SimpleChanges,
   TemplateRef,
   ViewChild,
   ViewChildren,
   inject
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -21,6 +23,17 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { PlacementComponent } from './placement.component';
 import {
+  AppointmentFilters,
+  AppointmentQuery,
+  FilterKey,
+  appointmentParams,
+  appointmentStatuses,
+  defaultFilters,
+  i9Stages,
+  pageSizes,
+  sameFilters
+} from './appointment-query';
+import {
   OfferWorkflowService,
   Page,
   Placement,
@@ -28,22 +41,13 @@ import {
 } from './offer-workflow.service';
 
 type PayrollField = 'position_number' | 'epar';
+type BatchI9Action = 'Initiate I-9' | 'Confirm existing I-9';
 export interface PayrollDraft {
   revision: number;
   command_key: string;
   fields: Partial<Record<PayrollField, string>>;
   error?: string;
 }
-const defaultFilters = {
-  status: 'active',
-  stage: '',
-  course: '',
-  instructor: '',
-  scope: 'paid',
-  missing: false
-};
-type FilterKey = keyof typeof defaultFilters;
-
 interface Facets {
   courses: string[];
   instructors: { value: string; name: string }[];
@@ -76,29 +80,25 @@ interface SaveResult {
 })
 export class HrAppointmentsComponent implements OnChanges, OnDestroy {
   @Input({ required: true }) termId = '';
+  @Input({ required: true }) view!: AppointmentQuery;
   @ViewChild('preview') preview!: ElementRef<HTMLDialogElement>;
   @ViewChildren(PlacementComponent) components!: QueryList<PlacementComponent>;
   private api = inject(OfferWorkflowService);
   private dialog = inject(MatDialog);
+  private router = inject(Router);
+  private route = inject(ActivatedRoute);
   private generation = 0;
   private timer?: ReturnType<typeof setTimeout>;
   rows: Placement[] = [];
   facets: Facets = { courses: [], instructors: [] };
   search = '';
-  filters = { ...defaultFilters };
   draftFilters = { ...defaultFilters };
   readonly paidAndCredit = 'Paid and COMP 227 credit';
   readonly creditOnly = 'COMP 227 credit only';
   readonly missingPayrollLabel = 'Missing position number or ePAR';
-  readonly stages = [
-    'Needs review',
-    'Invitation sent',
-    'Section 1 signed',
-    'Section 2 certified',
-    'Existing I-9 confirmed'
-  ];
-  index = 0;
-  size = 25;
+  readonly statuses = appointmentStatuses;
+  readonly stages = i9Stages;
+  readonly pageSizes = pageSizes;
   length = 0;
   total = 0;
   manage = false;
@@ -108,23 +108,40 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
   notice = '';
   drafts = new Map<number, PayrollDraft>();
   selected = new Map<number, Placement>();
-  invitations: Placement[] = [];
+  batchAction: BatchI9Action = 'Initiate I-9';
+  batchStudents: Placement[] = [];
+  confirmedExisting = false;
   skipped = 0;
   covered = 0;
-  private invitationKeys = new Map<number, string>();
+  private batchKeys = new Map<string, string>();
+  private nextStudent?: { action: string; user: number };
 
-  ngOnChanges() {
+  ngOnChanges(changes: SimpleChanges): void {
     clearTimeout(this.timer);
-    this.search = '';
-    this.filters = { ...defaultFilters };
-    this.index = 0;
+    this.search = this.view.search;
+    const previous: AppointmentQuery | undefined =
+      changes['view']?.previousValue;
+    if (
+      changes['termId'] ||
+      !previous ||
+      previous.search !== this.search ||
+      !sameFilters(previous.filters, this.view.filters)
+    ) {
+      this.selected.clear();
+      this.nextStudent = undefined;
+      this.notice = '';
+    }
+    if (changes['termId']) this.resetTerm();
+    void this.load();
+  }
+  private resetTerm(): void {
     this.loaded = false;
     this.manage = false;
     this.rows = [];
-    this.notice = '';
     this.drafts.clear();
-    this.selected.clear();
-    this.invitationKeys.clear();
+    this.batchKeys.clear();
+    this.batchStudents = [];
+    this.preview?.nativeElement.close();
     const term = this.termId;
     this.facets = { courses: [], instructors: [] };
     void this.api
@@ -135,7 +152,6 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
       .catch((e) => {
         if (term === this.termId) this.error = message(e);
       });
-    void this.load();
   }
   ngOnDestroy() {
     this.generation++;
@@ -143,13 +159,13 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
   }
   private params() {
     return {
-      filter: this.search.trim(),
-      ...this.filters,
-      missing: String(this.filters.missing)
+      filter: this.view.search,
+      ...this.view.filters,
+      missing: String(this.view.filters.missing)
     };
   }
   get activeFilters() {
-    const f = this.filters;
+    const f = this.view.filters;
     const labels: Record<FilterKey, string> = {
       status: f.status || 'All statuses',
       stage: f.stage,
@@ -165,7 +181,7 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
       .map((key) => ({ key, label: labels[key] }));
   }
   openFilters(editor: TemplateRef<unknown>) {
-    this.draftFilters = { ...this.filters };
+    this.draftFilters = { ...this.view.filters };
     const term = this.termId;
     this.dialog
       .open(editor, {
@@ -178,33 +194,58 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
       .afterClosed()
       .subscribe((apply) => {
         if (!apply || term !== this.termId) return;
-        this.filters = { ...this.draftFilters };
-        if (this.filters.scope === 'credit') {
-          this.filters.stage = '';
-          this.filters.missing = false;
-        }
-        this.filter();
+        this.applyFilters(this.draftFilters);
       });
   }
   resetDraftFilters() {
     this.draftFilters = { ...defaultFilters };
   }
   removeFilter(key: FilterKey) {
-    this.filters = { ...this.filters, [key]: defaultFilters[key] };
-    this.filter();
+    this.applyFilters({ ...this.view.filters, [key]: defaultFilters[key] });
+  }
+  private applyFilters(filters: AppointmentFilters): void {
+    clearTimeout(this.timer);
+    this.navigate({ filters, search: this.search, index: 0 });
+  }
+  searchChanged(value: string): void {
+    this.search = value;
+    clearTimeout(this.timer);
+    if (value.trim() !== this.view.search) {
+      this.timer = setTimeout(
+        () => this.navigate({ search: value, index: 0 }),
+        180
+      );
+    }
+  }
+  private navigate(
+    changes: Partial<AppointmentQuery>,
+    replaceUrl = false
+  ): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        ...appointmentParams({ ...this.view, ...changes }),
+        term: this.termId
+      },
+      queryParamsHandling: 'merge',
+      replaceUrl
+    });
   }
   async load() {
     const token = ++this.generation;
+    const { index, size } = this.view;
     try {
       const data = await this.api.get<Appointments>('summary/' + this.termId, {
         ...this.params(),
-        page: this.index,
-        page_size: this.size
+        page: index,
+        page_size: size
       });
       if (token !== this.generation) return;
-      if (this.index > 0 && this.index * this.size >= data.length) {
-        this.index = Math.max(0, Math.ceil(data.length / this.size) - 1);
-        await this.load();
+      if (index > 0 && index * size >= data.length) {
+        this.navigate(
+          { index: Math.max(0, Math.ceil(data.length / size) - 1) },
+          true
+        );
         return;
       }
       this.rows = data.items;
@@ -218,23 +259,17 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
       this.manage = data.can_manage_hr;
       this.loaded = true;
       this.error = '';
+      if (this.nextStudent) this.openNextStudent(this.nextStudent);
     } catch (e) {
-      if (token === this.generation) this.error = message(e);
+      if (token === this.generation) {
+        this.nextStudent = undefined;
+        this.error = message(e);
+      }
     }
   }
-  filter(debounce = false) {
-    this.index = 0;
-    this.selected.clear();
-    this.notice = '';
-    this.generation++;
-    clearTimeout(this.timer);
-    if (debounce) this.timer = setTimeout(() => void this.load(), 180);
-    else void this.load();
-  }
   page(e: PageEvent) {
-    this.index = e.pageIndex;
-    this.size = e.pageSize;
-    void this.load();
+    this.nextStudent = undefined;
+    this.navigate({ index: e.pageIndex, size: e.pageSize });
   }
   async download() {
     try {
@@ -331,56 +366,77 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
       this.busy = false;
     }
   }
-  prepareInvitations() {
-    const students = new Map(
-      [...this.selected.values()].map((r) => [r.user_id, r])
-    );
-    this.invitations = [...students.values()].filter((r) =>
-      r.actions.includes('Initiate I-9')
-    );
-    this.skipped = students.size - this.invitations.length;
-    this.covered = this.invitations.reduce(
+  prepareI9(action: BatchI9Action): void {
+    const eligible = new Map<number, Placement>();
+    for (const row of this.selected.values()) {
+      if (row.actions.includes(action) && !eligible.has(row.user_id))
+        eligible.set(row.user_id, row);
+    }
+    this.batchAction = action;
+    this.confirmedExisting = action === 'Confirm existing I-9';
+    this.batchStudents = [...eligible.values()];
+    this.skipped = this.selectedStudents - eligible.size;
+    this.covered = this.batchStudents.reduce(
       (n, r) => n + (r.covered_count ?? 1),
       0
     );
+    this.error = '';
     this.preview.nativeElement.showModal();
   }
-  async recordInvitations() {
-    if (this.busy || !this.invitations.length) return;
+  async submitI9(): Promise<void> {
+    const existing = this.batchAction === 'Confirm existing I-9';
+    if (
+      this.busy ||
+      !this.batchStudents.length ||
+      (existing && !this.confirmedExisting)
+    )
+      return;
     this.busy = true;
     const term = this.termId;
-    const items = this.invitations.map((r) => {
-      const key = this.invitationKeys.get(r.id) ?? crypto.randomUUID();
-      this.invitationKeys.set(r.id, key);
+    const students = this.batchStudents;
+    const items = students.map((r) => {
+      const version = [this.batchAction, r.id, r.revision, r.offer_id].join(
+        '/'
+      );
+      const key = this.batchKeys.get(version) ?? crypto.randomUUID();
+      this.batchKeys.set(version, key);
       return {
         id: r.id,
         revision: r.revision,
         offer_id: r.offer_id,
-        command_key: key
+        command_key: key,
+        ...(existing ? { confirmed: this.confirmedExisting } : {})
       };
     });
     try {
       const results = await this.api.write<SaveResult[]>(
         'POST',
-        'hr/' + term + '/invitations',
+        'hr/' +
+          term +
+          (existing ? '/existing-i9-confirmations' : '/invitations'),
         items
       );
       if (term !== this.termId) return;
       const errors = results.filter((r) => r.error);
+      const count = items.length - errors.length;
       this.notice =
-        'Recorded invitations for ' +
-        (items.length - errors.length) +
-        (items.length - errors.length === 1 ? ' student.' : ' students.');
-      this.selected.clear();
-      this.invitationKeys.clear();
+        (existing
+          ? 'Confirmed existing I-9 records for '
+          : 'Recorded invitations for ') +
+        count +
+        (count === 1 ? ' student.' : ' students.');
+      const failed = new Set(errors.map((result) => result.id));
+      this.selected = new Map(
+        students.filter((row) => failed.has(row.id)).map((row) => [row.id, row])
+      );
+      this.batchKeys.clear();
       this.preview.nativeElement.close();
       await this.load();
-      if (errors.length)
+      if (errors.length && term === this.termId)
         this.error = errors
           .map(
             (e) =>
-              (this.invitations.find((r) => r.id === e.id)?.terms.student ??
-                e.id) +
+              (students.find((r) => r.id === e.id)?.terms.student ?? e.id) +
               ' — ' +
               e.error
           )
@@ -393,27 +449,23 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
   }
   async saved(next?: { action: string; user: number }) {
     this.selected.clear();
+    this.nextStudent = next;
     await this.load();
-    if (next) {
-      const eligible = (r: Placement) =>
-        r.user_id !== next.user && r.actions.includes(next.action);
-      while (
-        !this.rows.some(eligible) &&
-        (this.index + 1) * this.size < this.length &&
-        !this.error
-      ) {
-        this.index++;
-        await this.load();
-      }
-      const target = this.rows.find(eligible);
-      if (target)
-        setTimeout(() =>
-          this.components
-            .find((c) => c.row.id === target.id)
-            ?.select(next.action)
-        );
-      else
-        this.notice = 'No more students on the remaining pages need this step.';
+  }
+  private openNextStudent(next: { action: string; user: number }): void {
+    const target = this.rows.find(
+      (row) => row.user_id !== next.user && row.actions.includes(next.action)
+    );
+    if (!target && (this.view.index + 1) * this.view.size < this.length) {
+      this.navigate({ index: this.view.index + 1 }, true);
+      return;
     }
+    this.nextStudent = undefined;
+    if (target)
+      setTimeout(() =>
+        this.components.find((c) => c.row.id === target.id)?.select(next.action)
+      );
+    else
+      this.notice = 'No more students on the remaining pages need this step.';
   }
 }

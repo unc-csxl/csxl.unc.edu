@@ -1,8 +1,13 @@
-import { Component, signal, WritableSignal } from '@angular/core';
-import { MatSnackBar } from '@angular/material/snack-bar';
-import { Router } from '@angular/router';
+import { Component, computed, inject } from '@angular/core';
 import { HiringService } from '../hiring.service';
-import { HiringLevel } from '../hiring.models';
+import { HiringLevel, HiringLevelClassification } from '../hiring.models';
+
+const classificationOrder: Record<HiringLevelClassification, number> = {
+  [HiringLevelClassification.UG]: 0,
+  [HiringLevelClassification.MS]: 1,
+  [HiringLevelClassification.PHD]: 2,
+  [HiringLevelClassification.IOR]: 3
+};
 
 @Component({
   selector: 'app-levels-admin',
@@ -11,33 +16,41 @@ import { HiringLevel } from '../hiring.models';
   standalone: false
 })
 export class LevelsAdminComponent {
-  /** Route for the routing module */
-  public static Route = {
+  static Route = {
     path: 'levels',
     title: 'Hiring Levels',
     component: LevelsAdminComponent
   };
 
-  /** Columns to display on the table */
-  public displayedColumns: string[] = [
+  private hiring = inject(HiringService);
+  readonly displayedColumns = [
     'title',
     'classification',
-    'salary',
     'load',
-    'active'
+    'salary',
+    'catalog'
   ];
-
-  constructor(
-    private router: Router,
-    private snackBar: MatSnackBar,
-    protected hiringService: HiringService
-  ) {}
-
-  createLevel(): void {
-    this.router.navigate(['hiring', 'levels', 'new', 'edit']);
-  }
-
-  editLevel(level: HiringLevel): void {
-    this.router.navigate(['hiring', 'levels', level.id, 'edit']);
+  readonly tabs = computed(() => {
+    const levels = [...this.hiring.hiringLevels()].sort(
+      (a, b) =>
+        classificationOrder[a.classification] -
+          classificationOrder[b.classification] ||
+        a.load - b.load ||
+        a.salary - b.salary ||
+        a.title.localeCompare(b.title) ||
+        (a.id ?? 0) - (b.id ?? 0)
+    );
+    return [
+      { label: 'Active', levels: levels.filter((level) => level.is_active) },
+      { label: 'Inactive', levels: levels.filter((level) => !level.is_active) }
+    ];
+  });
+  private readonly catalogs = {
+    all: 'All terms',
+    legacy: 'Legacy hiring',
+    offers: 'Individual offers'
+  };
+  catalogLabel(level: HiringLevel): string {
+    return this.catalogs[level.catalog ?? 'all'];
   }
 }

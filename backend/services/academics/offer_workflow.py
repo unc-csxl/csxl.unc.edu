@@ -1,12 +1,15 @@
 """Transactional commands for a term using individual hiring offers."""
 
+from collections.abc import Iterable
 from datetime import datetime
+from hashlib import sha256
+from typing import Literal
 from uuid import uuid4
 from fastapi import Depends, HTTPException
 from pydantic import TypeAdapter
 from sqlalchemy import func, select, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from backend.database import db_session
 from backend.entities import (
@@ -14,32 +17,45 @@ from backend.entities import (
     HiringAssignmentEntity as Assignment,
     HiringLevelEntity as Level,
     ApplicationReviewEntity,
-    HiringCycleEntity as Cycle,
     IssuedOfferEntity as Offer,
     HiringEventEntity as Event,
     TermI9Entity,
     HRChangeEntity as Change,
 )
 from backend.entities.office_hours import CourseSiteEntity
+from backend.entities.academics import SectionEntity, SectionMemberEntity, TermEntity
 from backend.entities.entity_base import EntityBase
 from backend.models.user import User
 from backend.models.academics.hiring import offer_responses as schema
 from backend.models.academics.hiring.offer_workflow import (
     Action,
+    Command,
     Decision,
+    DraftReleasePreview,
     EditDraft,
     NewDraft,
     Onboarding,
+    ReleaseDrafts,
+    ReleasedDrafts,
     VersionedCommand,
 )
 from backend.services.permission import PermissionService
 from . import offer_records as records
+from . import automatic_assignment
 from .offer_records import Status, HIRED, PAID_ACTIONS, require, current_offer
 from .offer_mutation import Mutation
 from .payroll_changes import PayrollChanges
+from .term import lock_hiring_term
 
 
 _decision_result = TypeAdapter(schema.DecisionResult)
+
+
+def _draft_signature(versions: Iterable[tuple[int, int]]) -> str:
+    """Identify the ordered draft IDs and revisions the coordinator reviewed."""
+    return sha256(
+        ",".join(f"{id}:{revision}" for id, revision in versions).encode()
+    ).hexdigest()
 
 
 class OfferWorkflow:
@@ -55,12 +71,18 @@ class OfferWorkflow:
         """Require the grant for this administrative workflow action."""
         self.permissions.enforce(actor, action, "*")
 
-    def cycle(self, term: str) -> Cycle:
-        """Look up the offer settings for an enabled hiring term."""
-        cycle = self.db.get(Cycle, term)
-        if cycle is None:
+    def require_offer_term(
+        self, term_id: str, *, lock: Literal["shared", "exclusive"] | None = None
+    ) -> TermEntity:
+        """Load a term using individual offers, optionally locking its workflow settings."""
+        term = (
+            lock_hiring_term(self.db, term_id, exclusive=lock == "exclusive")
+            if lock is not None
+            else self.db.get(TermEntity, term_id)
+        )
+        if term is None or not term.hiring_offers_enabled:
             raise HTTPException(409, "This term uses the legacy hiring workflow.")
-        return cycle
+        return term
 
     def get[T: EntityBase](self, model: type[T], key: int, lock: bool = False) -> T:
         """Load the record by primary key, optionally locking it for the command transaction."""
@@ -135,7 +157,7 @@ class OfferWorkflow:
     def create(self, actor: User, draft: NewDraft) -> schema.CommandResult:
         """Reserve an unissued assignment for the student, term and course in the draft."""
         self.enforce(actor, "hiring.admin")
-        self.cycle(draft.term_id)
+        self.require_offer_term(draft.term_id, lock="shared")
         mutation = Mutation(self.db, actor, "create", draft)
         if mutation.result:
             return mutation.result
@@ -155,26 +177,10 @@ class OfferWorkflow:
                 "The review does not match this placement.",
                 422,
             )
-        at = records.now().replace(tzinfo=None)
-        row = Assignment(
-            user=user,
-            term_id=draft.term_id,
-            course_site=site,
-            application_review_id=draft.application_review_id,
-            status=Status.DRAFT,
-            revision=1,
-            offer_version=0,
-            position_number="",
-            epar="",
-            i9=False,
-            notes="",
-            created=at,
-            modified=at,
+        level = self.active_level(draft.level_id)
+        row = self._reserve_draft(
+            draft.term_id, site.id, user.id, level.id, draft.application_review_id
         )
-        self.db.add(row)
-        with self.db.no_autoflush:
-            row.hiring_level = self.active_level(draft.level_id)
-        self.db.flush()
         mutation.log(row, "Create Draft", "Absent")
         if draft.replacement_case_id is not None:
             change = self.get(Change, draft.replacement_case_id, True)
@@ -198,6 +204,81 @@ class OfferWorkflow:
             )
         return mutation.finish(row)
 
+    def _reserve_draft(
+        self,
+        term_id: str,
+        site_id: int,
+        user_id: int,
+        level_id: int,
+        review_id: int | None,
+    ) -> Assignment:
+        at = records.now().replace(tzinfo=None)
+        row = Assignment(
+            user_id=user_id,
+            term_id=term_id,
+            course_site_id=site_id,
+            application_review_id=review_id,
+            hiring_level_id=level_id,
+            status=Status.DRAFT,
+            revision=1,
+            offer_version=0,
+            offers=[],
+            position_number="",
+            epar="",
+            i9=False,
+            notes="",
+            created=at,
+            modified=at,
+        )
+        self.db.add(row)
+        self.db.flush()
+        return row
+
+    def preview_automatic_assignment(
+        self, actor: User, term_id: str
+    ) -> schema.AutomaticAssignmentResult:
+        """Show coordinators the drafts that fit the term's current preferences and coverage."""
+        self.enforce(actor, "hiring.admin")
+        return schema.AutomaticAssignmentResult(
+            drafts=automatic_assignment.plan(self.db, self.require_offer_term(term_id))
+        )
+
+    def apply_automatic_assignment(
+        self, actor: User, term_id: str, cmd: Command
+    ) -> schema.AutomaticAssignmentResult:
+        """Reserve the currently feasible drafts and record them together in appointment history."""
+        self.enforce(actor, "hiring.admin")
+        term = self.require_offer_term(term_id, lock="exclusive")
+        mutation = Mutation(self.db, actor, f"automatic-assignment/{term_id}", cmd)
+        if mutation.result is not None:
+            assert "automatic_drafts" in mutation.result
+            return schema.AutomaticAssignmentResult(
+                drafts=mutation.result["automatic_drafts"]
+            )
+        drafts = automatic_assignment.plan(self.db, term)
+        created: list[Assignment] = []
+        for draft in drafts:
+            row = self._reserve_draft(
+                term_id,
+                draft["course_site_id"],
+                draft["user_id"],
+                draft["level_id"],
+                draft["application_review_id"],
+            )
+            mutation.log(
+                row,
+                "Create Draft",
+                "Absent",
+                source="Automatic Assignment",
+                level_id=draft["level_id"],
+            )
+            created.append(row)
+        if created:
+            mutation.finish(created[0], automatic_drafts=drafts)
+        else:
+            self.db.commit()
+        return schema.AutomaticAssignmentResult(drafts=drafts)
+
     def edit_draft(
         self, actor: User, row_id: int, cmd: VersionedCommand, delete: bool = False
     ) -> schema.CommandResult:
@@ -209,7 +290,7 @@ class OfferWorkflow:
         if mutation.result:
             return mutation.result
         row = self.get(Assignment, row_id, True)
-        self.cycle(row.term_id)
+        self.require_offer_term(row.term_id)
         require(
             row.revision == cmd.revision
             and row.status == Status.DRAFT
@@ -268,7 +349,8 @@ class OfferWorkflow:
         """Lock and expire one batch of due offers and return the number expired."""
         query = (
             select(Assignment)
-            .join(Cycle, Cycle.term_id == Assignment.term_id)
+            .join(Assignment.term)
+            .where(TermEntity.hiring_offers_enabled)
             .join(
                 Offer,
                 (Offer.assignment_id == Assignment.id)
@@ -310,7 +392,7 @@ class OfferWorkflow:
             self.lock_student_term(owner_id, term)
         row = self.get(Assignment, offer.assignment_id, True)
         require(row.user_id == actor.id, "Offer not found.", 404)
-        self.cycle(row.term_id)
+        self.require_offer_term(row.term_id)
         if mutation.result:
             return _decision_result.validate_python(mutation.result)
         self.db.refresh(offer)
@@ -369,27 +451,98 @@ class OfferWorkflow:
         )
         return _decision_result.validate_python(result)
 
-    def publish(self, row: Assignment, actor: User, cmd: Action, at: datetime) -> None:
-        """Snapshot the course, instructors and hiring level for a newly issued offer version."""
+    def draft_release_preview(self, actor: User, term_id: str) -> DraftReleasePreview:
+        """Summarize the current term's draft assignments for the release dialog."""
+        self.enforce(actor, "hiring.admin")
+        term = self.require_offer_term(term_id)
+        versions = self.db.execute(
+            select(Assignment.id, Assignment.revision)
+            .where(Assignment.term_id == term_id, Assignment.status == Status.DRAFT)
+            .order_by(Assignment.id)
+        ).all()
+        return DraftReleasePreview(
+            count=len(versions),
+            draft_signature=_draft_signature(
+                (id, revision) for id, revision in versions
+            ),
+            default_deadline=term.hiring_deadline,
+        )
+
+    def release_drafts(
+        self, actor: User, term_id: str, cmd: ReleaseDrafts
+    ) -> ReleasedDrafts:
+        """Open every reviewed draft atomically, with its own offer and assignment history."""
+        self.enforce(actor, "hiring.admin")
+        self.require_offer_term(term_id, lock="exclusive")
+        mutation = Mutation(self.db, actor, f"release-drafts/{term_id}", cmd)
+        if mutation.result is not None:
+            assert "affected_ids" in mutation.result
+            return ReleasedDrafts(released_count=len(mutation.result["affected_ids"]))
+        at = records.now()
+        require(cmd.deadline > at, "Choose a future response deadline.", 422)
+        sections = selectinload(Assignment.course_site).selectinload(
+            CourseSiteEntity.sections
+        )
+        rows = self.db.scalars(
+            select(Assignment)
+            .where(Assignment.term_id == term_id, Assignment.status == Status.DRAFT)
+            .order_by(Assignment.id)
+            .with_for_update(of=Assignment)
+            .options(
+                selectinload(Assignment.user),
+                selectinload(Assignment.hiring_level),
+                selectinload(Assignment.offers),
+                sections.selectinload(SectionEntity.course),
+                sections.selectinload(SectionEntity.staff).selectinload(
+                    SectionMemberEntity.user
+                ),
+            )
+            .execution_options(populate_existing=True)
+        ).all()
+        require(
+            cmd.draft_signature
+            == _draft_signature((row.id, row.revision) for row in rows),
+            "The draft assignments changed. Review the updated count and confirm again.",
+        )
+        require(rows, "There are no draft assignments to release.")
+        with self.db.begin_nested():
+            for row in rows:
+                self.publish(row, cmd.deadline, at, mutation)
+                row.revision += 1
+                row.modified = at.replace(tzinfo=None)
+        mutation.finish(rows[0], affected_ids=[row.id for row in rows])
+        return ReleasedDrafts(released_count=len(rows))
+
+    def publish(
+        self,
+        row: Assignment,
+        deadline: datetime,
+        at: datetime,
+        mutation: Mutation,
+        action: Literal["Send", "Reopen"] = "Send",
+    ) -> None:
+        """Snapshot the offered terms and record the release on this appointment's timeline."""
+        before = row.status.value
         snapshot = records.draft_terms(row)
         require(
             snapshot["instructors"]
             and all(i["email"] for i in snapshot["instructors"]),
-            "Assign an instructor with a contact email before issuing the offer.",
+            f"Assign an instructor with a contact email to {snapshot['course']} before issuing the offer.",
             422,
         )
         row.offer_version += 1
         row.status = Status.SENT
         offer = Offer(
             version=row.offer_version,
-            issued_by=actor.id,
+            issued_by=mutation.actor.id,
             issued_at=at,
-            initial_deadline=cmd.deadline,
-            deadline=cmd.deadline,
+            initial_deadline=deadline,
+            deadline=deadline,
             terms=snapshot,
         )
         row.offers.append(offer)
         self.db.flush()
+        mutation.log(row, action, before, deadline=deadline, terms=snapshot)
 
     def change_level(
         self, row: Assignment, cmd: Action, mutation: Mutation, at: datetime
@@ -449,7 +602,7 @@ class OfferWorkflow:
         row = self.get(Assignment, row_id, True)
         if hr:
             require(row.status in HIRED, "Appointment not found.", 404)
-        self.cycle(row.term_id)
+        self.require_offer_term(row.term_id)
         at = records.now()
         offer = current_offer(row)
         require(
@@ -504,7 +657,7 @@ class OfferWorkflow:
         extra: schema.CommandDetails = {}
         if cmd.action == "Change Hiring Level":
             extra = self.change_level(row, cmd, mutation, at)
-        elif cmd.action in {"Send", "Extend", "Reopen"}:
+        elif cmd.action in ("Send", "Extend", "Reopen"):
             if cmd.deadline is None or cmd.deadline <= at:
                 raise HTTPException(422, "Choose a future response deadline.")
             if cmd.action == "Extend":
@@ -525,14 +678,7 @@ class OfferWorkflow:
             else:
                 if cmd.action == "Reopen":
                     require(cmd.confirmed, "Confirm the work is still needed.", 422)
-                self.publish(row, actor, cmd, at)
-                mutation.log(
-                    row,
-                    cmd.action,
-                    before,
-                    deadline=cmd.deadline,
-                    terms=records.issued_offer(row).terms,
-                )
+                self.publish(row, cmd.deadline, at, mutation, cmd.action)
         elif cmd.action == "Withdraw":
             row.status = Status.WITHDRAWN
             mutation.log(row, cmd.action, before)
@@ -730,7 +876,7 @@ class OfferWorkflow:
         )
         if row is None:
             raise HTTPException(404, "Appointment not found.")
-        self.cycle(row.term_id)
+        self.require_offer_term(row.term_id)
         require(
             row.revision == cmd.revision
             and records.state(row, records.now()) in HIRED

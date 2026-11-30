@@ -82,6 +82,7 @@ export const termResolver: ResolveFn<Term | undefined> = (route, state) => {
       end: new Date(),
       applications_open: new Date(),
       applications_close: new Date(),
+      hiring_offers_enabled: true,
       course_sections: null
     };
   }

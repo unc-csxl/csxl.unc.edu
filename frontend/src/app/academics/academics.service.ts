@@ -19,7 +19,8 @@ import {
   Room,
   Section,
   SectionMember,
-  Term
+  Term,
+  TermInput
 } from './academics.models';
 
 @Injectable({
@@ -58,7 +59,7 @@ export class AcademicsService {
    * @param term: Term to create
    * @returns {Observable<Term>}
    */
-  createTerm(term: Term): Observable<Term> {
+  createTerm(term: TermInput): Observable<Term> {
     return this.http.post<Term>('/api/academics/term', term);
   }
 
@@ -66,7 +67,7 @@ export class AcademicsService {
    * @param term: Term to update
    * @returns {Observable<Term>}
    */
-  updateTerm(term: Term): Observable<Term> {
+  updateTerm(term: TermInput): Observable<Term> {
     return this.http.put<Term>('/api/academics/term', term);
   }
 

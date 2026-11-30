@@ -166,7 +166,7 @@ def filter_options(
 ) -> schema.AppointmentFilterOptions:
     if not flow.permissions.check(actor, "hiring.onboarding", "*"):
         flow.enforce(actor, "hiring.summary")
-    flow.cycle(term)
+    flow.require_offer_term(term)
     terms = func.coalesce(Offer.updated_terms, Offer.terms, type_=Offer.terms.type)
     result = flow.db.execute(
         select(terms["course"].as_string(), cast(terms["instructors"], String))

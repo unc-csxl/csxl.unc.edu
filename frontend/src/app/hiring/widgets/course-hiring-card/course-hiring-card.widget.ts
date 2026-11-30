@@ -2,11 +2,13 @@ import {
   Component,
   EventEmitter,
   Input,
-  OnInit,
+  OnChanges,
+  OnDestroy,
   Output,
   signal,
   WritableSignal
 } from '@angular/core';
+import { Subscription } from 'rxjs';
 import {
   ApplicationReviewOverview,
   HiringAdminCourseOverview,
@@ -39,7 +41,7 @@ import { ApplicationDialog } from '../../dialogs/application-dialog/application-
   styleUrl: './course-hiring-card.widget.css',
   standalone: false
 })
-export class CourseHiringCardWidget implements OnInit {
+export class CourseHiringCardWidget implements OnChanges, OnDestroy {
   @Input() termId!: string;
   @Input() itemInput!: HiringCourseSiteOverview;
   @Output() updateData = new EventEmitter();
@@ -61,12 +63,19 @@ export class CourseHiringCardWidget implements OnInit {
     private snackBar: MatSnackBar
   ) {}
 
-  ngOnInit(): void {
-    this.hiringService
+  private overviewRequest?: Subscription;
+
+  ngOnChanges(): void {
+    this.overviewRequest?.unsubscribe();
+    this.overviewRequest = this.hiringService
       .getHiringAdminCourseOverview(this.itemInput.course_site_id)
       .subscribe((courseOverview) => {
         this.item.set(courseOverview);
       });
+  }
+
+  ngOnDestroy(): void {
+    this.overviewRequest?.unsubscribe();
   }
 
   /** Changes a status for a single assignment. */
