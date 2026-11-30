@@ -1,7 +1,7 @@
 """Commands bind authenticated writes to the offer and revision on screen."""
 
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -56,7 +56,7 @@ class NewDraft(Command, DraftTerms):
     replacement_case_id: int | None = None
 
     @model_validator(mode="after")
-    def identify_student(self):
+    def identify_student(self) -> Self:
         if (self.user_id is None) == (self.manual_hire is None):
             raise ValueError(
                 "Select one existing student or supply manual hire details."

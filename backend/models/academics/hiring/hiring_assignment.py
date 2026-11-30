@@ -7,6 +7,7 @@ from ... import PublicUser, User
 from ...academics import CatalogSectionIdentity
 from .application_review import ApplicationReviewOverview
 from .hiring_level import HiringLevel
+from .offer_responses import CoordinatorStatus, StaffPlacement
 
 __authors__ = ["Ajay Gandecha"]
 __copyright__ = "Copyright 2024"
@@ -116,7 +117,7 @@ class HiringCourseSiteOverview(BaseModel):
     total_cost: float
     coverage: float
     active_assignment_ids: list[int] | None = None
-    workflow_assignments: list[dict] | None = None
+    workflow_assignments: list[CoordinatorStatus] | None = None
     assignments: list[HiringAssignmentOverview]
 
 
@@ -128,6 +129,6 @@ class HiringAdminCourseOverview(BaseModel):
     assignments: list[HiringAssignmentOverview]
     reviews: list[ApplicationReviewOverview]
     instructor_preferences: list[PublicUser]
-    workflow_assignments: list[dict] | None = None
+    workflow_assignments: list[StaffPlacement] | None = None
     active_assignment_ids: list[int] | None = None
     total_cost: float | None = None

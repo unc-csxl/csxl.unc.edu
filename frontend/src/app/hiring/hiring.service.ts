@@ -60,13 +60,20 @@ export class HiringService {
     return this.http.put<HiringStatus>(`/api/hiring/${courseSiteId}`, status);
   }
 
-  getHigherRankedSelections(siteId: number, reviewId: number) {
+  getHigherRankedSelections(
+    siteId: number,
+    reviewId: number
+  ): Observable<HigherRankedSelection[]> {
     return this.http.get<HigherRankedSelection[]>(
       `/api/hiring/${siteId}/reviews/${reviewId}/higher-ranked-selections`
     );
   }
 
-  setDesiredLevel(siteId: number, reviewId: number, levelId: number | null) {
+  setDesiredLevel(
+    siteId: number,
+    reviewId: number,
+    levelId: number | null
+  ): Observable<{ desired_level_id: number | null }> {
     return this.http.patch<{ desired_level_id: number | null }>(
       `/api/hiring/${siteId}/reviews/${reviewId}/level`,
       { desired_level_id: levelId }

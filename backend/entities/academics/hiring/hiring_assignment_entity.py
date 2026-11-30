@@ -3,7 +3,7 @@
 from sqlalchemy import Integer, String, Float, Boolean, ForeignKey, DateTime, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import Enum as SQLAlchemyEnum
-from typing import Self
+from typing import TYPE_CHECKING, Self
 from datetime import date, datetime
 
 from backend.models.application import ReleasedHiringAssignment
@@ -21,6 +21,13 @@ from ....models.academics.hiring.hiring_assignment import (
     HiringAssignmentCsvRow,
     HiringAssignmentSummaryCsvRow,
 )
+
+if TYPE_CHECKING:
+    from backend.entities.academics.term_entity import TermEntity
+    from backend.entities.office_hours.course_site_entity import CourseSiteEntity
+    from backend.entities.user_entity import UserEntity
+    from .hiring_level_entity import HiringLevelEntity
+    from .offer_workflow import IssuedOfferEntity, TermI9Entity
 
 __authors__ = ["Ajay Gandecha"]
 __copyright__ = "Copyright 2024"
@@ -247,6 +254,6 @@ class HiringAssignmentEntity(EntityBase):
 
         return ReleasedHiringAssignment(
             course=course_text,
-            instructors=instructors,
+            instructors=list(instructors),
             level_title=self.hiring_level.title,
         )

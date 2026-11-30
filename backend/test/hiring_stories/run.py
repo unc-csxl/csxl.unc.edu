@@ -4,6 +4,9 @@ Run from the repository root with the backend virtual environment's Python.
 Requires PostgreSQL server tools on PATH or pg_config, frontend dependencies and Playwright Chromium.
 """
 
+from collections.abc import Sequence
+from typing import TextIO
+
 import argparse
 import json
 import os
@@ -20,8 +23,13 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def run(cmd, **kwargs):
-    subprocess.run([str(c) for c in cmd], check=True, cwd=ROOT, **kwargs)
+def run(
+    cmd: Sequence[str | Path],
+    *,
+    env: dict[str, str] | None = None,
+    stdout: TextIO | int | None = None,
+) -> None:
+    subprocess.run([str(c) for c in cmd], check=True, cwd=ROOT, env=env, stdout=stdout)
 
 
 def story_fixture(work: Path, pg: Path, env: dict[str, str]) -> str:
@@ -77,7 +85,7 @@ def story_fixture(work: Path, pg: Path, env: dict[str, str]) -> str:
     )
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     reports = parser.add_mutually_exclusive_group()
     reports.add_argument(

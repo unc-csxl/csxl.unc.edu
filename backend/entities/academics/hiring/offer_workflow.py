@@ -1,10 +1,16 @@
 """Persistent terms, receipts and payroll instructions for an enabled hiring cycle."""
 
 from datetime import date, datetime
+from typing import TYPE_CHECKING
+from pydantic import JsonValue
 from sqlalchemy import DateTime, ForeignKey, Index, JSON, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ...entity_base import EntityBase
+from backend.models.academics.hiring.offer_responses import CommandResult, OfferTerms
+
+if TYPE_CHECKING:
+    from backend.entities.user_entity import UserEntity
 
 ASSIGNMENT = "academics__hiring__assignment.id"
 OFFER = "academics__hiring__offer.id"
@@ -35,9 +41,9 @@ class IssuedOfferEntity(EntityBase):
     issued_at: Mapped[datetime] = mapped_column(INSTANT)
     initial_deadline: Mapped[datetime] = mapped_column(INSTANT)
     deadline: Mapped[datetime] = mapped_column(INSTANT)
-    terms: Mapped[dict] = mapped_column(JSON)
-    updated_terms: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
-    decision_terms: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    terms: Mapped[OfferTerms] = mapped_column(JSON)
+    updated_terms: Mapped[OfferTerms | None] = mapped_column(JSON(none_as_null=True))
+    decision_terms: Mapped[OfferTerms | None] = mapped_column(JSON(none_as_null=True))
     decision: Mapped[str | None]
     decided_at: Mapped[datetime | None] = mapped_column(INSTANT)
 
@@ -61,9 +67,9 @@ class HiringEventEntity(EntityBase):
     sequence: Mapped[int] = mapped_column(default=0)
     prior_status: Mapped[str]
     new_status: Mapped[str]
-    request: Mapped[dict] = mapped_column(JSON)
-    details: Mapped[dict] = mapped_column(JSON)
-    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    request: Mapped[dict[str, JsonValue]] = mapped_column(JSON)
+    details: Mapped[dict[str, JsonValue]] = mapped_column(JSON)
+    result: Mapped[CommandResult | None] = mapped_column(JSON, nullable=True)
 
 
 class TermI9Entity(EntityBase):
@@ -79,7 +85,7 @@ class TermI9Entity(EntityBase):
     recorded_at: Mapped[datetime] = mapped_column(INSTANT)
     recorded_by: Mapped[int] = mapped_column(ForeignKey("user.id"))
     source_assignment_id: Mapped[int] = mapped_column(ForeignKey(ASSIGNMENT))
-    affected_ids: Mapped[list] = mapped_column(JSON)
+    affected_ids: Mapped[list[int]] = mapped_column(JSON)
 
 
 class HRChangeEntity(EntityBase):
@@ -101,5 +107,5 @@ class HRChangeEntity(EntityBase):
     last_working_on: Mapped[date | None]
     reported_on: Mapped[date]
     evidence: Mapped[str]
-    proposed_terms: Mapped[dict] = mapped_column(JSON)
+    proposed_terms: Mapped[dict[str, JsonValue]] = mapped_column(JSON)
     outcome: Mapped[str | None]

@@ -69,7 +69,7 @@ const dateOnly = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
   year: 'numeric'
 });
-export function openAssignmentHistory(dialog: MatDialog, id: number) {
+export function openAssignmentHistory(dialog: MatDialog, id: number): void {
   dialog.open(AssignmentHistoryComponent, {
     data: id,
     width: '640px',

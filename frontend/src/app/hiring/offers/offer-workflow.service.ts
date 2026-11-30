@@ -21,6 +21,7 @@ export interface Terms {
   instructors: { name: string; email: string }[];
   level: string;
   level_id: number;
+  classification: string;
   load: number;
   compensation: string;
   credit: boolean;
@@ -50,12 +51,18 @@ export interface Placement {
   ends_on: string | null;
   terms: Terms;
   actions: string[];
-  receipts: { version: number; decision: string; at: string; terms: Terms }[];
+  receipts: {
+    offer_id: number;
+    version: number;
+    decision: string;
+    at: string | null;
+    terms: Terms;
+  }[];
   i9?: string;
   position_number?: string;
   epar?: string;
   notes?: string;
-  hr_started_at?: string;
+  hr_started_at?: string | null;
 }
 // The workflow status stays stable for filters and reports. Badges describe the
 // outstanding section when this audience can see the current I-9 milestone.
@@ -75,7 +82,9 @@ const awaitingSections: Record<string, { label: string; caption: string }> = {
     caption: 'HR is reviewing the I-9 requirements for this appointment.'
   }
 };
-export function awaitingSection(row: Pick<Placement, 'status' | 'i9_stage'>) {
+export function awaitingSection(
+  row: Pick<Placement, 'status' | 'i9_stage'>
+): { label: string; caption: string } | undefined {
   return row.status === 'Awaiting I-9' && row.i9_stage
     ? awaitingSections[row.i9_stage]
     : undefined;
@@ -85,6 +94,10 @@ export function hiringStatusLabel(
 ): string {
   return awaitingSection(row)?.label ?? row.status;
 }
+type HistoryTerms = Pick<
+  Terms,
+  'course' | 'level' | 'credit' | 'compensation' | 'load'
+>;
 export interface History {
   student: string;
   i9_stage: string | null;
@@ -108,9 +121,10 @@ export interface History {
     issued_at: string;
     initial_deadline: string;
     deadline: string;
-    terms: Terms;
+    issued_by?: number;
+    terms: HistoryTerms;
     decision: string | null;
-    decision_terms: Terms | null;
+    decision_terms: HistoryTerms | null;
     decided_at: string | null;
   }[];
 }
@@ -121,8 +135,8 @@ export interface ChangeCase {
   before_terms: Partial<Terms>;
   acknowledged_at?: string;
   resolved_at?: string;
-  replacement_status?: string;
-  replacement_decided_at?: string;
+  replacement_status: string | null;
+  replacement_decided_at: string | null;
   id: number;
   assignment_id: number;
   assignment_revision: number;
@@ -196,12 +210,12 @@ const eastern = new Intl.DateTimeFormat('sv-SE', {
   minute: '2-digit',
   hourCycle: 'h23'
 });
-export function localMinute(instant: string, inclusive = false) {
+export function localMinute(instant: string, inclusive = false): string {
   return eastern
     .format(new Date(Date.parse(instant) - (inclusive ? 60000 : 0)))
     .replace(' ', 'T');
 }
-export function deadlineLabel(instant: string) {
+export function deadlineLabel(instant: string): string {
   return new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',
     month: 'short',
@@ -212,7 +226,7 @@ export function deadlineLabel(instant: string) {
     timeZoneName: 'short'
   }).format(new Date(Date.parse(instant) - 60000));
 }
-export function toInstant(value: string, inclusive = false) {
+export function toInstant(value: string, inclusive = false): string {
   if (!value) throw new Error('Enter a date and time.');
   const target = Date.parse(value + 'Z');
   let millis = target;
@@ -223,15 +237,27 @@ export function toInstant(value: string, inclusive = false) {
     throw new Error('Choose a valid Eastern time.');
   return new Date(millis + (inclusive ? 60000 : 0)).toISOString();
 }
-export function message(error: unknown) {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+export function message(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
-    const detail = error.error?.detail;
-    return typeof detail === 'string'
-      ? detail
-      : Array.isArray(detail)
-        ? detail.map((e) => e.msg).join('. ')
-        : (error.error?.message ??
-          'Could not save. Reload and check the current record.');
+    const body: unknown = error.error;
+    if (isRecord(body)) {
+      const detail = body['detail'];
+      if (typeof detail === 'string') return detail;
+      if (Array.isArray(detail)) {
+        const messages = detail.flatMap((entry: unknown) =>
+          isRecord(entry) && typeof entry['msg'] === 'string'
+            ? [entry['msg']]
+            : []
+        );
+        if (messages.length) return messages.join('. ');
+      }
+      if (typeof body['message'] === 'string') return body['message'];
+    }
+    return 'Could not save. Reload and check the current record.';
   }
   return error instanceof Error
     ? error.message
@@ -241,25 +267,28 @@ export function message(error: unknown) {
 export class OfferWorkflowService {
   private http = inject(HttpClient);
   private base = '/api/hiring/';
-  get<T>(path: string, params: Record<string, string | number> = {}) {
+  get<T>(
+    path: string,
+    params: Record<string, string | number> = {}
+  ): Promise<T> {
     return firstValueFrom(this.http.get<T>(this.base + path, { params }));
   }
   write<T = { id: number; case_id?: number }>(
     method: string,
     path: string,
     body: object
-  ) {
+  ): Promise<T> {
     return firstValueFrom(
       this.http.request<T>(method, this.base + path, { body })
     );
   }
-  async csv(path: string, params: Record<string, string> = {}) {
+  async csv(path: string, params: Record<string, string> = {}): Promise<void> {
     const file = await firstValueFrom(
       this.http.get(this.base + path, { params, responseType: 'blob' })
     );
     saveAs(file, 'hiring-assignments.csv');
   }
-  async levels() {
+  async levels(): Promise<Level[]> {
     return (await this.get<Level[]>('level')).filter(
       (l) => l.is_active && l.catalog !== 'legacy'
     );

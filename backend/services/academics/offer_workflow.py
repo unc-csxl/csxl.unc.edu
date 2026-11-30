@@ -1,8 +1,9 @@
 """Transactional commands for a term using individual hiring offers."""
 
+from datetime import datetime
 from uuid import uuid4
-from fastapi import Depends
-from fastapi.encoders import jsonable_encoder
+from fastapi import Depends, HTTPException
+from pydantic import TypeAdapter
 from sqlalchemy import func, select, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -20,79 +21,25 @@ from backend.entities import (
     HRChangeEntity as Change,
 )
 from backend.entities.office_hours import CourseSiteEntity
+from backend.entities.entity_base import EntityBase
+from backend.models.user import User
+from backend.models.academics.hiring import offer_responses as schema
+from backend.models.academics.hiring.offer_workflow import (
+    Action,
+    Decision,
+    EditDraft,
+    NewDraft,
+    Onboarding,
+    VersionedCommand,
+)
 from backend.services.permission import PermissionService
 from . import offer_records as records
 from .offer_records import Status, HIRED, PAID_ACTIONS, require, current_offer
+from .offer_mutation import Mutation
 from .payroll_changes import PayrollChanges
 
 
-class Mutation:
-    """One authenticated command, its immutable request, events and replayable result."""
-
-    def __init__(self, session, actor, target, command):
-        self.session, self.actor = session, actor
-        self.key = str(command.command_key)
-        payload = command.model_dump(mode="json")
-        for key in ("first_work_on", "section2_due_on"):
-            if key not in command.model_fields_set:
-                payload.pop(key, None)
-        if target.startswith("onboarding/"):
-            payload = command.model_dump(mode="json", exclude_unset=True)
-        self.request = {"target": target, **payload}
-        session.execute(
-            select(func.pg_advisory_xact_lock(func.hashtextextended(self.key, 0)))
-        )
-        previous = session.scalar(
-            select(Event).where(
-                Event.actor_id == actor.id,
-                Event.command_key == self.key,
-                Event.sequence == 0,
-            )
-        )
-        require(
-            previous is None or previous.request == self.request,
-            "This command key was already used for different instructions.",
-        )
-        self.result = previous.result if previous else None
-        if self.result and "status" in self.result:
-            self.result = {
-                **self.result,
-                "status": records.status_label(self.result["status"]),
-            }
-        self.events = []
-
-    def log(self, row, action, before, **details):
-        offer = current_offer(row)
-        event = Event(
-            assignment_id=row.id,
-            offer_id=offer.id if offer else None,
-            actor_id=self.actor.id,
-            action=action,
-            recorded_at=records.now(),
-            command_key=self.key,
-            sequence=len(self.events),
-            prior_status=before,
-            new_status=row.status.value,
-            request=self.request,
-            details=jsonable_encoder(details),
-        )
-        self.session.add(event)
-        self.events.append(event)
-        return event
-
-    def finish(self, row, **extra):
-        row.modified = records.now().replace(tzinfo=None)
-        result = jsonable_encoder(
-            dict(
-                id=row.id,
-                revision=row.revision,
-                status=records.state(row, records.now()).value,
-                **extra,
-            )
-        )
-        self.events[0].result = result
-        self.session.commit()
-        return result
+_decision_result = TypeAdapter(schema.DecisionResult)
 
 
 class OfferWorkflow:
@@ -100,24 +47,30 @@ class OfferWorkflow:
         self,
         session: Session = Depends(db_session),
         permission: PermissionService = Depends(),
-    ):
+    ) -> None:
         self.db, self.permissions = session, permission
         self.payroll = PayrollChanges(session)
 
-    def enforce(self, actor, action):
+    def enforce(self, actor: User, action: str) -> None:
+        """Require the grant for this administrative workflow action."""
         self.permissions.enforce(actor, action, "*")
 
-    def cycle(self, term):
+    def cycle(self, term: str) -> Cycle:
+        """Look up the offer settings for an enabled hiring term."""
         cycle = self.db.get(Cycle, term)
-        require(cycle, "This term uses the legacy hiring workflow.", 409)
+        if cycle is None:
+            raise HTTPException(409, "This term uses the legacy hiring workflow.")
         return cycle
 
-    def get(self, model, key, lock=False):
+    def get[T: EntityBase](self, model: type[T], key: int, lock: bool = False) -> T:
+        """Load the record by primary key, optionally locking it for the command transaction."""
         item = self.db.get(model, key, with_for_update=lock, populate_existing=lock)
-        require(item is not None, "Record not found.", 404)
+        if item is None:
+            raise HTTPException(404, "Record not found.")
         return item
 
-    def active_level(self, level_id):
+    def active_level(self, level_id: int) -> Level:
+        """Resolve a currently available level in the offer catalog."""
         level = self.get(Level, level_id, True)
         require(
             level.is_active and level.catalog != "legacy",
@@ -127,10 +80,13 @@ class OfferWorkflow:
         require(level.salary >= 0, "Semester compensation must be nonnegative.", 422)
         return level
 
-    def student(self, draft):
+    def student(self, draft: NewDraft) -> UserEntity:
+        """Resolve a known user or provision the manual hire after verifying PID and email."""
         if draft.user_id is not None:
             return self.get(UserEntity, draft.user_id)
         person = draft.manual_hire
+        if person is None:
+            raise HTTPException(422, "Supply manual hire details for a new student.")
         # Serialize concurrent first provisions for the same PID, including retries.
         self.db.execute(select(func.pg_advisory_xact_lock(1977, person.pid)))
         user = self.db.scalar(
@@ -176,7 +132,8 @@ class OfferWorkflow:
             )
         return user
 
-    def create(self, actor, draft):
+    def create(self, actor: User, draft: NewDraft) -> schema.CommandResult:
+        """Reserve an unissued assignment for the student, term and course in the draft."""
         self.enforce(actor, "hiring.admin")
         self.cycle(draft.term_id)
         mutation = Mutation(self.db, actor, "create", draft)
@@ -241,7 +198,10 @@ class OfferWorkflow:
             )
         return mutation.finish(row)
 
-    def edit_draft(self, actor, row_id, cmd, delete=False):
+    def edit_draft(
+        self, actor: User, row_id: int, cmd: VersionedCommand, delete: bool = False
+    ) -> schema.CommandResult:
+        """Change or delete the current draft before any offer has been issued."""
         self.enforce(actor, "hiring.admin")
         mutation = Mutation(
             self.db, actor, f"{'delete' if delete else 'edit'}/{row_id}", cmd
@@ -265,21 +225,29 @@ class OfferWorkflow:
                 linked.replacement_id = None
             event = mutation.log(row, "Delete Draft", Status.DRAFT.value)
             event.new_status = "Absent"
-            event.result = dict(id=row.id, status="Absent", revision=row.revision)
+            result = schema.CommandResult(
+                id=row.id, status="Absent", revision=row.revision
+            )
+            event.result = result
             self.db.flush()
             self.db.delete(row)
             self.db.commit()
-            return event.result
+            return result
+        if not isinstance(cmd, EditDraft):
+            raise HTTPException(422, "Choose a hiring level for this draft.")
         row.hiring_level = self.active_level(cmd.level_id)
         mutation.log(
             row, "Edit Draft", Status.DRAFT.value, terms=records.draft_terms(row)
         )
         return mutation.finish(row)
 
-    def expire(self, row, at):
-        if row.status != Status.SENT or current_offer(row).deadline > at:
+    def expire(self, row: Assignment, at: datetime) -> bool:
+        """Record expiration once an open offer reaches its deadline."""
+        if row.status != Status.SENT:
             return False
-        offer = current_offer(row)
+        offer = records.issued_offer(row)
+        if offer.deadline > at:
+            return False
         row.status = Status.EXPIRED
         row.revision += 1
         self.db.add(
@@ -296,7 +264,8 @@ class OfferWorkflow:
         )
         return True
 
-    def expire_due(self):
+    def expire_due(self) -> int:
+        """Lock and expire one batch of due offers and return the number expired."""
         query = (
             select(Assignment)
             .join(Cycle, Cycle.term_id == Assignment.term_id)
@@ -316,32 +285,37 @@ class OfferWorkflow:
         self.db.commit()
         return len(rows)
 
-    def lock_student_term(self, user_id, term_id):
+    def lock_student_term(self, user_id: int, term_id: str) -> None:
         # Take this lock before assignment row locks for both HR and student commands.
+        """Serialize acceptance and shared I-9 updates for one student in one term."""
         self.db.execute(
             select(func.pg_advisory_xact_lock(user_id, func.hashtext(term_id)))
         )
 
-    def decision(self, actor, offer_id, cmd):
+    def decision(
+        self, actor: User, offer_id: int, cmd: Decision
+    ) -> schema.DecisionResult:
+        """Verify ownership and commit the student’s decision against the reviewed offer version."""
         owned = self.db.execute(
-            select(Offer, Assignment.term_id)
+            select(Offer, Assignment.term_id, Assignment.user_id)
             .join(Assignment, Assignment.id == Offer.assignment_id)
             .where(Offer.id == offer_id, Assignment.user_id == actor.id)
         ).one_or_none()
-        require(owned is not None, "Offer not found.", 404)
-        offer, term = owned
+        if owned is None:
+            raise HTTPException(404, "Offer not found.")
+        offer, term, owner_id = owned
         mutation = Mutation(self.db, actor, f"offer/{offer_id}", cmd)
         if cmd.decision == "Accept":
             # An open offer's level (and pay track) may change before this row is locked.
-            self.lock_student_term(actor.id, term)
+            self.lock_student_term(owner_id, term)
         row = self.get(Assignment, offer.assignment_id, True)
         require(row.user_id == actor.id, "Offer not found.", 404)
         self.cycle(row.term_id)
         if mutation.result:
-            return mutation.result
+            return _decision_result.validate_python(mutation.result)
         self.db.refresh(offer)
         if offer.decision == cmd.decision:
-            return dict(
+            return schema.DecisionResult(
                 id=row.id,
                 offer_id=offer.id,
                 decision=offer.decision,
@@ -386,15 +360,17 @@ class OfferWorkflow:
                     Status.ACCEPTED.value,
                     source_assignment_id=fact.source_assignment_id,
                 )
-        return mutation.finish(
+        result = mutation.finish(
             row,
             offer_id=offer.id,
             decision=cmd.decision,
             at=at,
             terms=offer.decision_terms,
         )
+        return _decision_result.validate_python(result)
 
-    def publish(self, row, actor, cmd, at):
+    def publish(self, row: Assignment, actor: User, cmd: Action, at: datetime) -> None:
+        """Snapshot the course, instructors and hiring level for a newly issued offer version."""
         snapshot = records.draft_terms(row)
         require(
             snapshot["instructors"]
@@ -415,12 +391,14 @@ class OfferWorkflow:
         row.offers.append(offer)
         self.db.flush()
 
-    def change_level(self, row, cmd, mutation, at):
-        require(
-            cmd.terms and not cmd.deadline,
-            "Select a hiring level to change the existing terms.",
-            422,
-        )
+    def change_level(
+        self, row: Assignment, cmd: Action, mutation: Mutation, at: datetime
+    ) -> schema.CommandDetails:
+        """Update the current level and open a payroll instruction for an accepted paid hire."""
+        if cmd.terms is None or cmd.deadline is not None:
+            raise HTTPException(
+                422, "Select a hiring level to change the existing terms."
+            )
         before = records.terms(row)
         require(
             cmd.terms.level_id != before["level_id"],
@@ -435,9 +413,10 @@ class OfferWorkflow:
             422,
         )
         # Keep the issued course and contacts even if the course roster has since changed.
-        updated = {k: v for k, v in before.items() if k != "hours"} | level
+        updated: schema.OfferTerms = {**before, **level}
+        updated.pop("hours", None)
         row.hiring_level = selected
-        current_offer(row).updated_terms = updated
+        records.issued_offer(row).updated_terms = updated
         event = mutation.log(
             row,
             cmd.action,
@@ -449,7 +428,8 @@ class OfferWorkflow:
             return self.payroll.level_change(row, event, updated, at)
         return {}
 
-    def act(self, actor, row_id, cmd):
+    def act(self, actor: User, row_id: int, cmd: Action) -> schema.CommandResult:
+        """Check the caller, offer version and available actions before advancing an appointment."""
         hr = cmd.action in PAID_ACTIONS
         self.enforce(actor, "hiring.onboarding" if hr else "hiring.admin")
         mutation = Mutation(self.db, actor, f"assignment/{row_id}", cmd)
@@ -457,13 +437,15 @@ class OfferWorkflow:
             return mutation.result
         if hr:
             # The same student/term lock is acquired before every paid workflow row lock.
-            person, term = self.db.execute(
+            owner = self.db.execute(
                 select(Assignment.user_id, Assignment.term_id).where(
                     Assignment.id == row_id, Assignment.status.in_(HIRED)
                 )
-            ).one_or_none() or (None, None)
-            require(person is not None, "Assignment not found.", 404)
-            self.lock_student_term(person, term)
+            ).one_or_none()
+            if owner is None:
+                raise HTTPException(404, "Assignment not found.")
+            user_id, term_id = owner
+            self.lock_student_term(user_id, term_id)
         row = self.get(Assignment, row_id, True)
         if hr:
             require(row.status in HIRED, "Appointment not found.", 404)
@@ -481,7 +463,7 @@ class OfferWorkflow:
         ):
             fact = records.term_i9(self.db, row)
             if fact and fact.stage in records.FINISHED_I9:
-                return dict(
+                return schema.CommandResult(
                     id=row.id,
                     revision=row.revision,
                     status=row.status.value,
@@ -519,16 +501,14 @@ class OfferWorkflow:
             ),
             "This action is unavailable for the current assignment.",
         )
-        extra = {}
+        extra: schema.CommandDetails = {}
         if cmd.action == "Change Hiring Level":
             extra = self.change_level(row, cmd, mutation, at)
         elif cmd.action in {"Send", "Extend", "Reopen"}:
-            require(
-                cmd.deadline and cmd.deadline > at,
-                "Choose a future response deadline.",
-                422,
-            )
+            if cmd.deadline is None or cmd.deadline <= at:
+                raise HTTPException(422, "Choose a future response deadline.")
             if cmd.action == "Extend":
+                offer = records.issued_offer(row)
                 require(
                     cmd.deadline > offer.deadline,
                     "The extension must be later than the current deadline.",
@@ -551,7 +531,7 @@ class OfferWorkflow:
                     cmd.action,
                     before,
                     deadline=cmd.deadline,
-                    terms=current_offer(row).terms,
+                    terms=records.issued_offer(row).terms,
                 )
         elif cmd.action == "Withdraw":
             row.status = Status.WITHDRAWN
@@ -571,7 +551,7 @@ class OfferWorkflow:
         row.revision += 1
         return mutation.finish(row, **extra)
 
-    def i9_date_defaults(self, actor, term):
+    def i9_date_defaults(self, actor: User, term: str) -> dict[str, str | None]:
         """Return the last workday and explicit deadline entered for this term."""
         self.enforce(actor, "hiring.onboarding")
         workday = Event.details["first_work_on"].as_string()
@@ -602,7 +582,8 @@ class OfferWorkflow:
         first_work_on, section2_due_on = previous or (None, None)
         return dict(first_work_on=first_work_on, section2_due_on=section2_due_on)
 
-    def attach_i9(self, row, fact):
+    def attach_i9(self, row: Assignment, fact: TermI9Entity) -> None:
+        """Link an accepted appointment to its student’s term I-9 and update its hiring status."""
         row.i9_record = fact
         row.i9_requirement = (
             "No new I-9 required"
@@ -616,7 +597,10 @@ class OfferWorkflow:
                 else Status.AWAITING
             )
 
-    def paid(self, row, cmd, mutation, at):
+    def paid(
+        self, row: Assignment, cmd: Action, mutation: Mutation, at: datetime
+    ) -> schema.CommandDetails:
+        """Record the HR milestone and propagate shared I-9 progress across eligible appointments."""
         before = row.status.value
         fact = records.term_i9(self.db, row)
         row.hr_started_at = row.hr_started_at or at
@@ -635,12 +619,16 @@ class OfferWorkflow:
             mutation.log(row, cmd.action, before, completion_id=fact.id)
             return {}
         stage = records.I9_ACTIONS.get(cmd.action)
-        if cmd.action == "Update I-9 dates":
+        if cmd.action == "Update I-9 dates" and fact:
             stage = fact.stage
         elif cmd.action == "Verify term I-9":
             stage = records.CERTIFIED
         elif cmd.action == "Complete paid hiring":
             stage = records.ON_FILE
+        if stage is None:
+            raise HTTPException(
+                409, "This action is unavailable for the current I-9 stage."
+            )
         if (
             stage in {records.SIGNED, *records.FINISHED_I9}
             and cmd.action != "Update I-9 dates"
@@ -726,7 +714,10 @@ class OfferWorkflow:
             )
         return {"completion_id": fact.id, "affected_ids": ids}
 
-    def onboarding(self, actor, row_id, cmd):
+    def onboarding(
+        self, actor: User, row_id: int, cmd: Onboarding
+    ) -> schema.CommandResult:
+        """Store only the payroll fields supplied for the current accepted paid appointment."""
         self.enforce(actor, "hiring.onboarding")
         m = Mutation(self.db, actor, f"onboarding/{row_id}", cmd)
         if m.result:
@@ -737,7 +728,8 @@ class OfferWorkflow:
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        require(row is not None, "Appointment not found.", 404)
+        if row is None:
+            raise HTTPException(404, "Appointment not found.")
         self.cycle(row.term_id)
         require(
             row.revision == cmd.revision

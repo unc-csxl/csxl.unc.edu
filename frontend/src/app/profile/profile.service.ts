@@ -87,7 +87,7 @@ export class ProfileService {
     }
   }
 
-  removeAnsweredTAOffer(id: number) {
+  removeAnsweredTAOffer(id: number): void {
     const profile = this.profile();
     if (profile?.pending_ta_offers?.some((offer) => offer.id === id)) {
       this.setProfile({

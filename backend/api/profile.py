@@ -28,7 +28,7 @@ ONYEN = 1
 def read_profile(
     pid_onyen: tuple[int, str] = Depends(authenticated_pid),
     user_svc: UserService = Depends(),
-):
+) -> ProfileDetails | UnregisteredUser:
     """Retrieve a user's profile. If the user does not exist, return a NewUser.
 
     To handle new users, we rely only on the authenticated_pid dependency rather than
@@ -47,7 +47,7 @@ def update_profile(
     profile: ProfileForm,
     pid_onyen: tuple[int, str] = Depends(authenticated_pid),
     user_svc: UserService = Depends(),
-):
+) -> ProfileDetails:
     """Update a user's profile. If the user does not exist, create a new user.
 
     Since the user is authenticated, we can trust the pid and onyen. However,

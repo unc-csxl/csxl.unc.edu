@@ -27,7 +27,7 @@ class UserService:
         self,
         session: Session = Depends(db_session),
         permission: PermissionService = Depends(),
-    ):
+    ) -> None:
         """Initialize the User Service."""
         self._session = session
         self._permission = permission
@@ -214,7 +214,7 @@ class UserService:
 
         statement = statement.offset(offset).limit(limit)
 
-        length = self._session.execute(length_statement).scalar()
+        length = self._session.execute(length_statement).scalar_one()
         entities = self._session.execute(statement).scalars()
 
         return Paginated(
@@ -263,6 +263,8 @@ class UserService:
         if subject != user:
             self._permission.enforce(subject, "user.update", f"user/{user.id}")
         entity = self._session.get(UserEntity, user.id)
+        if entity is None:
+            raise ResourceNotFoundException(f"User with {user.id} not found")
         entity.update(user)
         self._session.commit()
         return entity.to_model()

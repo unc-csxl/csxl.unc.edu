@@ -29,7 +29,7 @@ from backend.models.academics.hiring.hiring_assignment import (
 )
 
 
-def terms(db):
+def terms(db: Session) -> None:
     db.execute(
         text("""INSERT INTO academics__term(id,name,start,"end",applications_open,applications_close) VALUES
         ('26F','Fall 2026','2026-08-15','2026-12-05','2026-04-01','2026-04-30'),
@@ -37,7 +37,7 @@ def terms(db):
     )
 
 
-def actors(db):
+def actors(db: Session) -> None:
     names = [
         ("Cece", "Coordinator", "hiring.admin"),
         ("Montek", "Coordinator", "hiring.admin"),
@@ -192,7 +192,7 @@ def actors(db):
     )
 
 
-def verify(db):
+def verify(db: Session) -> None:
     from backend.entities import HiringCycleEntity
     from backend.entities.section_application_table import section_application_table
 
@@ -204,6 +204,7 @@ def verify(db):
     prior = db.scalar(
         select(HiringAssignmentEntity).where(HiringAssignmentEntity.term_id == "26F")
     )
+    assert prior is not None
     assert (prior.status, prior.i9, prior.position_number, prior.notes) == (
         Status.FINAL,
         True,
@@ -217,6 +218,7 @@ def verify(db):
         select(section_application_table.c.preference)
     ).scalars().all() == [0, 0]
     review = db.scalar(select(ApplicationReviewEntity))
+    assert review is not None
     assert review.preference == 0 and review.status == ApplicationReviewStatus.PREFERRED
 
 

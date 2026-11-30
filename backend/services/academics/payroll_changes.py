@@ -1,8 +1,11 @@
 """Payroll instructions outlive the appointment and require a named HR disposition."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+from fastapi import HTTPException
+from fastapi.encoders import jsonable_encoder
+from pydantic import JsonValue
 from sqlalchemy import select
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import Session, joinedload
 
 from backend.entities import (
     HRChangeEntity as Change,
@@ -10,7 +13,12 @@ from backend.entities import (
     HiringLevelEntity,
     HiringEventEntity,
 )
+from backend.models.user import User
+from backend.models.academics.hiring import offer_responses as schema
+from backend.models.academics.hiring.offer_workflow import Action, CaseAction
 from . import offer_records as records
+
+from .offer_mutation import Mutation
 from .offer_records import EASTERN, require
 
 
@@ -18,10 +26,11 @@ LEVEL_CHANGE = "Hiring level change"
 
 
 class PayrollChanges:
-    def __init__(self, session):
+    def __init__(self, session: Session) -> None:
         self.db = session
 
-    def proposed(self, cmd):
+    def proposed(self, cmd: Action) -> dict[str, JsonValue]:
+        """Resolve the proposed hiring level into a payroll instruction snapshot."""
         if not cmd.terms:
             return {}
         level = self.db.get(
@@ -30,14 +39,15 @@ class PayrollChanges:
             with_for_update=True,
             populate_existing=True,
         )
-        require(
-            level
-            and level.is_active
-            and level.catalog != "legacy"
-            and level.salary >= 0,
-            "Choose an active hiring level from the offer catalog.",
-            422,
-        )
+        if (
+            level is None
+            or not level.is_active
+            or level.catalog == "legacy"
+            or level.salary < 0
+        ):
+            raise HTTPException(
+                422, "Choose an active hiring level from the offer catalog."
+            )
         return dict(
             level=level.title,
             level_id=level.id,
@@ -46,9 +56,17 @@ class PayrollChanges:
             credit=level.course_credit,
         )
 
-    def level_change(self, row, event, updated, at):
+    def level_change(
+        self,
+        row: Assignment,
+        event: HiringEventEntity,
+        updated: schema.OfferTerms,
+        at: datetime,
+    ) -> schema.CommandDetails:
+        """Open a payroll instruction tied to the event that changed the accepted hiring level."""
         today = at.astimezone(EASTERN).date()
         self.db.flush()
+        effective_on = max(today, row.term.start.date())
         case = Change(
             assignment_id=row.id,
             triggering_event_id=event.id,
@@ -57,7 +75,7 @@ class PayrollChanges:
             status="Open",
             revision=1,
             reported_on=today,
-            effective_on=max(today, row.term.start.date()),
+            effective_on=effective_on,
             claim_due_on=records.next_business_day(today),
             evidence="",
             proposed_terms=updated,
@@ -67,17 +85,19 @@ class PayrollChanges:
         event.details = {
             **event.details,
             "case_id": case.id,
-            "effective_on": case.effective_on.isoformat(),
+            "effective_on": effective_on.isoformat(),
         }
         return {"case_id": case.id, "case_revision": case.revision}
 
-    def report(self, row, cmd, mutation, at):
+    def report(
+        self, row: Assignment, cmd: Action, mutation: Mutation, at: datetime
+    ) -> schema.CommandDetails:
+        """Record a resignation or a coordinator correction and its effective date."""
         today = at.astimezone(EASTERN).date()
-        require(
-            cmd.evidence,
-            "Enter the notice, written release or evidence reference.",
-            422,
-        )
+        if not cmd.evidence:
+            raise HTTPException(
+                422, "Enter the notice, written release or evidence reference."
+            )
         before = row.status.value
         credit = records.terms(row)["credit"]
         if cmd.action == "Report resignation":
@@ -86,7 +106,8 @@ class PayrollChanges:
                 "Enter the date the request was received.",
                 422,
             )
-            require(cmd.last_working_on, "Enter the inclusive last working day.", 422)
+            if cmd.last_working_on is None:
+                raise HTTPException(422, "Enter the inclusive last working day.")
             if credit:
                 require(
                     cmd.confirmed,
@@ -129,13 +150,13 @@ class PayrollChanges:
                 if cmd.case_id
                 else None
             )
-            require(
-                case
-                and case.kind != LEVEL_CHANGE
-                and case.assignment_id == row.id
-                and case.revision == cmd.case_revision,
-                "The case instruction has changed.",
-            )
+            if (
+                case is None
+                or case.kind == LEVEL_CHANGE
+                or case.assignment_id != row.id
+                or case.revision != cmd.case_revision
+            ):
+                raise HTTPException(409, "The case instruction has changed.")
             old = self.snapshot(case)
             was_ended = row.ends_on and row.ends_on <= today
             if cmd.action == "Authorize end":
@@ -157,11 +178,10 @@ class PayrollChanges:
                 case.instruction = "Withdrawn"
             else:
                 if case.kind == "Resignation":
-                    require(
-                        cmd.last_working_on,
-                        "Supply the corrected last working day.",
-                        422,
-                    )
+                    if cmd.last_working_on is None:
+                        raise HTTPException(
+                            422, "Supply the corrected last working day."
+                        )
                     case.last_working_on = cmd.last_working_on
                     row.ends_on = cmd.last_working_on + timedelta(days=1)
                 else:
@@ -175,7 +195,7 @@ class PayrollChanges:
                     if case.instruction == "Authorized":
                         row.ends_on = case.effective_on
             require(
-                not was_ended or row.ends_on <= today,
+                not was_ended or (row.ends_on is not None and row.ends_on <= today),
                 "An ended appointment cannot be reinstated.",
             )
             case.revision += 1
@@ -190,15 +210,14 @@ class PayrollChanges:
             event = mutation.log(row, cmd.action, before, previous_instruction=old)
         event.details = {
             **event.details,
-            **self.snapshot(case),
+            **jsonable_encoder(self.snapshot(case)),
             "ends_on": row.ends_on.isoformat() if row.ends_on else None,
         }
-        return dict(case_id=case.id, case_revision=case.revision)
+        return {"case_id": case.id, "case_revision": case.revision}
 
     @staticmethod
-    def snapshot(case):
-        from fastapi.encoders import jsonable_encoder
-
+    def snapshot(case: Change) -> schema.ChangeSnapshot:
+        """Capture the current payroll instruction for the audit history."""
         return jsonable_encoder(
             dict(
                 case_id=case.id,
@@ -215,7 +234,15 @@ class PayrollChanges:
             )
         )
 
-    def act(self, actor, case, cmd, mutation, row):
+    def act(
+        self,
+        actor: User,
+        case: Change,
+        cmd: CaseAction,
+        mutation: Mutation,
+        row: Assignment,
+    ) -> schema.CommandResult:
+        """Apply the HR case action to the reviewed revision and record who performed it."""
         require(
             case.revision == cmd.revision and case.status != "Resolved",
             "The case has changed. Reload it.",
@@ -278,7 +305,8 @@ class PayrollChanges:
         )
         return mutation.finish(row, case_id=case.id, case_revision=case.revision)
 
-    def list(self, term, at):
+    def list(self, term: str, at: datetime) -> list[schema.PayrollChange]:
+        """Read term payroll cases with their source, replacement and processing dates."""
         query = (
             select(Change, Assignment, HiringEventEntity)
             .select_from(Change)
@@ -329,7 +357,7 @@ class PayrollChanges:
                     "replacement_status": records.state(replacement, at).value
                     if replacement
                     else None,
-                    "replacement_decided_at": records.current_offer(
+                    "replacement_decided_at": records.issued_offer(
                         replacement
                     ).decided_at
                     if replacement and replacement.offer_version
@@ -337,7 +365,7 @@ class PayrollChanges:
                     "id": case.id,
                     "assignment_id": row.id,
                     "assignment_revision": row.revision,
-                    "offer_id": records.current_offer(row).id,
+                    "offer_id": records.issued_offer(row).id,
                     "kind": case.kind,
                     "reported_on": case.reported_on,
                     "owner": case.owner.full_name() if case.owner else None,

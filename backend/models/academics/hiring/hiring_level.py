@@ -15,6 +15,9 @@ class HiringLevelClassification(Enum):
     UG = "UG"
 
 
+type HiringCatalog = Literal["all", "legacy", "offers"]
+
+
 class HiringLevel(BaseModel):
     id: int | None = None
     title: str
@@ -22,11 +25,11 @@ class HiringLevel(BaseModel):
     load: float
     classification: HiringLevelClassification
     is_active: bool
-    catalog: Literal["all", "legacy", "offers"] = "all"
+    catalog: HiringCatalog = "all"
     course_credit: bool = False
 
     @model_validator(mode="after")
-    def credit_terms(self):
+    def credit_terms(self) -> "HiringLevel":
         if self.course_credit and (
             self.salary != 0 or self.classification != HiringLevelClassification.UG
         ):

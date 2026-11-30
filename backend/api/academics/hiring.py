@@ -2,6 +2,8 @@
 
 Hiring routes are used for hiring based on TA Applications."""
 
+from collections.abc import Iterator
+from backend.models.academics.hiring import offer_responses as schema
 from backend.services.academics import hr_appointments
 from backend.models.academics.hiring.offer_workflow import AppointmentFilters
 from fastapi import APIRouter, Depends
@@ -15,7 +17,7 @@ from backend.services.academics.offer_records import require
 from backend.entities import HiringCycleEntity
 import io
 import csv
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from backend.models.pagination import Paginated, PaginationParams
 
@@ -46,12 +48,6 @@ openapi_tags = {
 }
 
 
-def _escape_spreadsheet_formula(value: str) -> str:
-    """Keep user-controlled CSV cells from being evaluated as formulas."""
-    formula_prefixes = ("=", "+", "-", "@", "\t", "\r", "\n")
-    return f"'{value}" if value.startswith(formula_prefixes) else value
-
-
 @api.get(
     "/{course_site_id}/reviews/{review_id}/higher-ranked-selections", tags=["Hiring"]
 )
@@ -61,6 +57,7 @@ def higher_ranked_selections(
     subject: User = Depends(registered_user),
     hiring_service: HiringService = Depends(),
 ) -> list[HigherRankedSelection]:
+    """List the courses the applicant ranked higher and their instructors."""
     return hiring_service.get_higher_ranked_selections(
         subject, course_site_id, review_id
     )
@@ -74,6 +71,7 @@ def set_desired_level(
     subject: User = Depends(registered_user),
     hiring_service: HiringService = Depends(),
 ) -> DesiredLevel:
+    """Set or clear the instructor’s hiring-level preference for this review."""
     level_id = hiring_service.set_desired_level(
         subject, course_site_id, review_id, desired.desired_level_id
     )
@@ -120,7 +118,7 @@ def create_hiring_assignment(
     subject: User = Depends(registered_user),
     hiring_service: HiringService = Depends(),
     flow: OfferWorkflow = Depends(),
-) -> dict | HiringAssignmentOverview:
+) -> schema.CommandResult | HiringAssignmentOverview:
     """
     Creates a new assignment
     """
@@ -149,7 +147,7 @@ def delete_hiring_assignment(
     revision: int | None = None,
     command_key: UUID | None = None,
     flow: OfferWorkflow = Depends(),
-) -> dict | HiringAssignmentOverview:
+) -> schema.CommandResult | HiringAssignmentOverview:
     """
     Deletes an assignment
     """
@@ -240,7 +238,8 @@ def appointment_filters(
     term_id: str,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> schema.AppointmentFilterOptions:
+    """List the course and instructor choices available for the appointment queue."""
     return hr_appointments.filter_options(flow, subject, term_id)
 
 
@@ -256,7 +255,7 @@ def get_hiring_summary_overview(
     flow: OfferWorkflow = Depends(),
     subject: User = Depends(registered_user),
     hiring_service: HiringService = Depends(),
-) -> dict | Paginated[HiringAssignmentSummaryOverview]:
+) -> schema.AppointmentPage | Paginated[HiringAssignmentSummaryOverview]:
     """
     Returns the state of hiring as a summary.
     """
@@ -269,7 +268,9 @@ def get_hiring_summary_overview(
                 flow,
                 subject,
                 term_id,
-                dict(**filters.model_dump(), status=status, filter=filter),
+                schema.AppointmentQuery(
+                    **filters.model_dump(), status=status, filter=filter
+                ),
                 page,
                 page_size,
             )
@@ -292,7 +293,7 @@ def get_hiring_summary_csv(
     flow: OfferWorkflow = Depends(),
     subject: User = Depends(registered_user),
     hiring_service: HiringService = Depends(),
-) -> StreamingResponse:
+) -> Response:
     """
     Returns the state of hiring as a summary.
     """
@@ -302,7 +303,9 @@ def get_hiring_summary_csv(
                 flow,
                 subject,
                 term_id,
-                dict(**filters.model_dump(), status=status, filter=filter),
+                schema.AppointmentQuery(
+                    **filters.model_dump(), status=status, filter=filter
+                ),
             )["items"]
         else:
             rows = offers.staff_rows(flow, subject, term_id, status, filter)
@@ -441,7 +444,7 @@ def get_hiring_assignments_for_course_site(
     flow: OfferWorkflow = Depends(),
     subject: User = Depends(registered_user),
     hiring_service: HiringService = Depends(),
-) -> dict | Paginated[InstructorAssignmentOverview]:
+) -> schema.InstructorRoster | Paginated[InstructorAssignmentOverview]:
     """Retrieves the Final hiring assignments for a course site."""
     pagination_params = PaginationParams(
         page=page, page_size=page_size, order_by=order_by, filter=filter
@@ -475,24 +478,27 @@ def get_assignments_csv(
     flow: OfferWorkflow = Depends(),
     subject: User = Depends(registered_user),
     hiring_service: HiringService = Depends(),
-) -> StreamingResponse:
+) -> Response:
     """
     Returns the state of hiring as a summary.
     """
     site = hiring_service._load_course_site(course_site_id)
     if flow.db.get(HiringCycleEntity, site.term_id):
-        rows = offers.roster_rows(flow, hiring_service, subject, site, status, filter)
+        roster = offers.roster_rows(flow, hiring_service, subject, site, status, filter)
         # Display the final inclusive minute in the same Eastern zone as the table.
-        for row in rows:
-            if row["deadline"]:
-                row["deadline"] = (
-                    (row["deadline"] - timedelta(minutes=1))
-                    .astimezone(EASTERN)
-                    .strftime("%Y-%m-%d %I:%M %p %Z")
-                )
         return offers.csv_download(
             ["student", "onyen", "email", "level", "status", "deadline", "ends_on"],
-            rows,
+            (
+                {
+                    **row,
+                    "deadline": (deadline - timedelta(minutes=1))
+                    .astimezone(EASTERN)
+                    .strftime("%Y-%m-%d %I:%M %p %Z")
+                    if (deadline := row["deadline"])
+                    else None,
+                }
+                for row in roster
+            ),
         )
     data = hiring_service.get_assignment_summary_for_instructors_csv(
         subject, course_site_id
@@ -564,7 +570,7 @@ def get_applicants_for_term_csv(
 
     rows = hiring_service.iter_applicants_for_term_csv(subject, term_id)
 
-    def row_iter():
+    def row_iter() -> Iterator[str]:
         # header
         header_buf = io.StringIO()
         header_writer = csv.DictWriter(header_buf, delimiter=",", fieldnames=fieldnames)
@@ -602,7 +608,7 @@ def get_comp_227_matches_for_term_csv(
 
     rows = hiring_service.iter_comp_227_matches_for_term_csv(subject, term_id)
 
-    def row_iter():
+    def row_iter() -> Iterator[str]:
         header_buf = io.StringIO()
         header_writer = csv.DictWriter(header_buf, fieldnames=fieldnames)
         header_writer.writeheader()
@@ -613,7 +619,7 @@ def get_comp_227_matches_for_term_csv(
             writer = csv.DictWriter(buf, fieldnames=fieldnames)
             writer.writerow(
                 {
-                    fieldname: _escape_spreadsheet_formula(row[fieldname])
+                    fieldname: offers.escape_spreadsheet_formula(row[fieldname])
                     for fieldname in fieldnames
                 }
             )

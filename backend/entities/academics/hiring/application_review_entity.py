@@ -2,7 +2,7 @@
 
 from sqlalchemy import Integer, String, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from typing import Self
+from typing import TYPE_CHECKING, Self
 from sqlalchemy import Enum as SQLAlchemyEnum
 from itertools import groupby
 
@@ -13,6 +13,10 @@ from ....models.academics.hiring.application_review import (
     ApplicationReviewOverview,
     ApplicationReviewCsvRow,
 )
+
+if TYPE_CHECKING:
+    from backend.entities.application_entity import ApplicationEntity
+    from backend.entities.office_hours import CourseSiteEntity
 
 __authors__ = ["Ajay Gandecha"]
 __copyright__ = "Copyright 2024"
@@ -141,7 +145,9 @@ class ApplicationReviewEntity(EntityBase):
             other_programs=self.application.other_programs,
             gpa=self.application.gpa,
             comp_gpa=self.application.comp_gpa,
-            comp_227=self.application.comp_227,
+            comp_227=self.application.comp_227.value
+            if self.application.comp_227
+            else None,
             intro_video_url=self.application.intro_video_url,
             prior_experience=self.application.prior_experience,
             service_experience=self.application.service_experience,

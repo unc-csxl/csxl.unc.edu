@@ -1,5 +1,7 @@
 """Spring 2027 TA hiring levels, offers, I-9 milestones and payroll changes."""
 
+from typing import TypedDict, Unpack
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -20,7 +22,18 @@ change = prefix + "change"
 instant = sa.DateTime(timezone=True)
 
 
-def fk(name, target, *, nullable=False, **kwargs):
+class ForeignKeyOptions(TypedDict, total=False):
+    index: bool
+    unique: bool
+
+
+def fk(
+    name: str,
+    target: str,
+    *,
+    nullable: bool = False,
+    **kwargs: Unpack[ForeignKeyOptions],
+) -> sa.Column[int]:
     return sa.Column(
         name, sa.Integer(), sa.ForeignKey(target), nullable=nullable, **kwargs
     )

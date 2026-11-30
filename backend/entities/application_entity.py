@@ -1,7 +1,6 @@
 """Definition of SQLAlchemy table-backed object mapping entity for Applications."""
 
 from sqlalchemy import (
-    Column,
     Integer,
     String,
     Float,
@@ -16,13 +15,16 @@ from backend.entities.academics.section_entity import SectionEntity
 from backend.models.academics.section import Section
 
 from .entity_base import EntityBase
-from typing import Self, Dict
+from typing import TYPE_CHECKING, Self, Dict
 from ..models.application import Application
 from ..models.comp_227 import Comp227
 
 from ..models.application import ApplicationOverview, ReleasedHiringAssignment
 from ..models.application import ApplicationUnderReview
 from ..models.public_user import PublicUser
+
+if TYPE_CHECKING:
+    from backend.entities.academics.term_entity import TermEntity
 
 __authors__ = ["Ben Goulet, Abdulaziz Al-Shayef", "Ajay Gandecha"]
 __copyright__ = "Copyright 2024"
@@ -57,58 +59,60 @@ class ApplicationEntity(EntityBase):
     # Application properties (columns in the database table) specific to UTA Applications
 
     # Academic Hours student plans to take
-    academic_hours: Mapped[int] = mapped_column(Integer, nullable=True)
+    academic_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # Extracurriculars student is a part of
-    extracurriculars: Mapped[str] = mapped_column(String, nullable=True)
+    extracurriculars: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Expected graduation
-    expected_graduation: Mapped[str] = mapped_column(String, nullable=True)
+    expected_graduation: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Program pursued
-    program_pursued: Mapped[str] = mapped_column(String, nullable=True)
+    program_pursued: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Other programs being pursued
-    other_programs: Mapped[str] = mapped_column(String, nullable=True)
+    other_programs: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # GPA
-    gpa: Mapped[float] = mapped_column(Float, nullable=True)
+    gpa: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # COMP GPA
-    comp_gpa: Mapped[float] = mapped_column(Float, nullable=True)
+    comp_gpa: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # Do they want to do this as COMP 227?
-    comp_227: Mapped[Comp227] = mapped_column(SQLAlchemyEnum(Comp227), nullable=True)
+    comp_227: Mapped[Comp227 | None] = mapped_column(
+        SQLAlchemyEnum(Comp227), nullable=True
+    )
 
     # Application properties (columns in the database table) specific to First-Time UTA Applications
 
     # Intro video explaining why they want to be a TA
-    intro_video_url: Mapped[str] = mapped_column(String, nullable=True)
+    intro_video_url: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Prior experience in the workforce
-    prior_experience: Mapped[str] = mapped_column(String, nullable=True)
+    prior_experience: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Service experience such as volunteering/workforce
-    service_experience: Mapped[str] = mapped_column(String, nullable=True)
+    service_experience: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Additonal experience that is relevant
-    additional_experience: Mapped[str] = mapped_column(String, nullable=True)
+    additional_experience: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # TA Experience and what they have gotten out of it
-    ta_experience: Mapped[str] = mapped_column(String, nullable=True)
+    ta_experience: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Best student interaction/moment
-    best_moment: Mapped[str] = mapped_column(String, nullable=True)
+    best_moment: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Desired personal improvement
-    desired_improvement: Mapped[str] = mapped_column(String, nullable=True)
+    desired_improvement: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Application properties specific to GTA Applications
 
     # Desired personal improvement
-    advisor: Mapped[str] = mapped_column(String, nullable=True)
+    advisor: Mapped[str | None] = mapped_column(String, nullable=True)
 
-    type = Column(String(50))
+    type: Mapped[str] = mapped_column(String(50), nullable=True)
 
     # Sections student prefers
     preferred_sections: Mapped[list["SectionEntity"]] = relationship(

@@ -5,13 +5,38 @@ import re
 import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import TypedDict
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Link
+from pypdf.generic import ArrayObject
+
+
+class Step(TypedDict):
+    actor: str
+    heading: str
+    url: str
+
+
+class Chapter(TypedDict):
+    slug: str
+    title: str
+    steps: list[Step]
+    firstPage: int
+    pageCount: int
+
+
+class ContentsLink(TypedDict):
+    page: int
+    rect: tuple[float, float, float, float]
 
 
 def combine(
-    directory: Path, filename: str, title: str, chapters: list[dict], links: dict
+    directory: Path,
+    filename: str,
+    title: str,
+    chapters: list[Chapter],
+    links: dict[str, ContentsLink],
 ) -> None:
     writer = PdfWriter()
     writer.add_metadata(
@@ -71,9 +96,12 @@ def combine(
             book = PdfReader(temp)
             for number, page in enumerate(book.pages, 1):
                 assert re.search(rf"\bPage {number}\b", page.extract_text()), number
-            assert sum(
-                len(book.pages[i]["/Annots"]) for i in range(1, front_count)
-            ) == len(chapters)
+            link_count = 0
+            for contents_page in book.pages[1:front_count]:
+                annotations = contents_page["/Annots"]
+                assert isinstance(annotations, ArrayObject)
+                link_count += len(annotations)
+            assert link_count == len(chapters)
             temp.replace(directory / filename)
         finally:
             temp.unlink(missing_ok=True)

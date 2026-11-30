@@ -5,8 +5,8 @@ Service for hiring.
 from collections.abc import Iterator
 from itertools import groupby
 from operator import attrgetter
-from fastapi import Depends
-from sqlalchemy import String, func, or_, select, update
+from fastapi import Depends, HTTPException
+from sqlalchemy import CursorResult, String, func, or_, select, update
 from sqlalchemy.orm import Session, joinedload, with_polymorphic, selectinload
 from datetime import datetime
 
@@ -101,7 +101,7 @@ class HiringService:
         self,
         session: Session = Depends(db_session),
         permission: PermissionService = Depends(),
-    ):
+    ) -> None:
         """
         Initializes the database session.
         """
@@ -109,7 +109,7 @@ class HiringService:
         self._permission = permission
 
     def preference_permissions(
-        self, subject, site, instructor: bool
+        self, subject: User, site: CourseSiteEntity, instructor: bool
     ) -> tuple[bool, bool]:
         """Return the read and ranking permissions for this course site."""
         if instructor:
@@ -123,7 +123,7 @@ class HiringService:
             subject, "hiring.admin", "*"
         ), rank
 
-    def _preference_access(self, subject, site):
+    def _preference_access(self, subject: User, site: CourseSiteEntity) -> bool:
         """Authorize preference reads and return whether the actor may rank."""
         read, rank = self.preference_permissions(
             subject, site, self._is_instructor(subject, site)
@@ -132,7 +132,9 @@ class HiringService:
             raise UserPermissionException("hiring.get_status", f"course_site/{site.id}")
         return rank
 
-    def _review_catalog(self, site, *, lock=False):
+    def _review_catalog(
+        self, site: CourseSiteEntity, *, lock: bool = False
+    ) -> list[HiringLevelEntity]:
         catalog = "offers" if site.term.hiring_cycle else "legacy"
         query = (
             select(HiringLevelEntity)
@@ -151,16 +153,15 @@ class HiringService:
         return list(self._session.scalars(query))
 
     def _course_review(
-        self, site_id: int, review_id: int, *, lock=False
+        self, site_id: int, review_id: int, *, lock: bool = False
     ) -> ApplicationReviewEntity:
         query = select(ApplicationReviewEntity).where(
             ApplicationReviewEntity.id == review_id,
             ApplicationReviewEntity.course_site_id == site_id,
         )
         review = self._session.scalar(query.with_for_update() if lock else query)
-        require(
-            review is not None, "Application review not found for this course.", 404
-        )
+        if review is None:
+            raise HTTPException(404, "Application review not found for this course.")
         return review
 
     def get_higher_ranked_selections(
@@ -226,7 +227,7 @@ class HiringService:
 
     def set_desired_level(
         self, subject: User, course_site_id: int, review_id: int, level_id: int | None
-    ):
+    ) -> int | None:
         site = self._load_course_site(course_site_id)
         require(
             self._preference_access(subject, site),
@@ -393,8 +394,8 @@ class HiringService:
                 applicant=application.user.to_model(),
                 applicant_name=application.user.full_name(),
                 advisor=application.advisor,
-                program_pursued=application.program_pursued,
-                intro_video_url=application.intro_video_url,
+                program_pursued=application.program_pursued or "",
+                intro_video_url=application.intro_video_url or "",
                 student_preferences=[],
                 instructor_preferences=[],
             )
@@ -936,7 +937,9 @@ class HiringService:
 
         return assignment_entity.to_overview_model()
 
-    def _legacy_write(self, term_id, status=None):
+    def _legacy_write(
+        self, term_id: str, status: HiringAssignmentStatus | None = None
+    ) -> None:
         require(
             not self._session.get(HiringCycleEntity, term_id),
             "This term requires a versioned offer command.",
@@ -971,6 +974,7 @@ class HiringService:
                 modified=datetime.now(),
             )
         )
+        assert isinstance(result, CursorResult)
         updated_count = result.rowcount
         self._session.commit()
 
@@ -1353,10 +1357,11 @@ class HiringService:
         )
 
         application = self._session.get(ApplicationEntity, application_id)
-        workflow = application and self._session.get(
-            HiringCycleEntity, application.term_id
+        workflow = (
+            application is not None
+            and self._session.get(HiringCycleEntity, application.term_id) is not None
         )
-        if workflow:
+        if application is not None and workflow:
             assignments_query = select(HiringAssignmentEntity).where(
                 HiringAssignmentEntity.user_id == application.user_id,
                 HiringAssignmentEntity.term_id == application.term_id,
@@ -1503,12 +1508,14 @@ class HiringService:
 
         return (row for _, row in sorted(sortable_rows, key=lambda item: item[0]))
 
-    def iter_applicants_for_term_csv(self, subject: User, term_id: str):
+    def iter_applicants_for_term_csv(
+        self, subject: User, term_id: str
+    ) -> Iterator[dict[str, str]]:
         """Authorize before the streaming response sends its headers."""
         self._permission.enforce(subject, "hiring.admin", "*")
         return self._applicant_csv_rows(term_id)
 
-    def _applicant_csv_rows(self, term_id: str):
+    def _applicant_csv_rows(self, term_id: str) -> Iterator[dict[str, str]]:
         # Get application IDs for the term (avoid loading whole objects at once)
         app_ids = self._session.scalars(
             select(ApplicationEntity.id).where(ApplicationEntity.term_id == term_id)

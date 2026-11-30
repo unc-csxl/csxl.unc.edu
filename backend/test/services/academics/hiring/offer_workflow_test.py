@@ -1,5 +1,8 @@
 """Integration checks for transactions that cannot be exercised reliably by browser timing."""
 
+from collections.abc import Callable
+from typing import Literal
+
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Barrier
@@ -37,6 +40,9 @@ from backend.models.academics.hiring.offer_workflow import (
     Decision,
     NewDraft,
 )
+from backend.models.user import User
+from backend.models.academics.hiring import offer_responses as schema
+from backend.models.academics.hiring.offer_workflow import PendingTAOffer
 from backend.services.academics import offer_records
 from backend.services.academics.hiring import HiringService
 from backend.services.academics.offer_workflow import OfferWorkflow
@@ -48,7 +54,7 @@ CUTOFF = datetime(2026, 12, 12, 5, tzinfo=timezone.utc)
 
 
 @pytest.fixture()
-def flow(session, monkeypatch):
+def flow(session: Session, monkeypatch: pytest.MonkeyPatch) -> OfferWorkflow:
     monkeypatch.setattr(offer_records, "now", lambda: START)
     terms(session)
     session.flush()
@@ -69,11 +75,17 @@ def flow(session, monkeypatch):
     return OfferWorkflow(session, PermissionService(session))
 
 
-def user(flow, id):
-    return flow.db.get(UserEntity, id).to_model()
+def user(flow: OfferWorkflow, id: int) -> User:
+    return flow.db.get_one(UserEntity, id).to_model()
 
 
-def create(flow, site=1, student=7, level=1, term="27S"):
+def create(
+    flow: OfferWorkflow,
+    site: int = 1,
+    student: int = 7,
+    level: int = 1,
+    term: str = "27S",
+) -> int:
     return flow.create(
         user(flow, 1),
         NewDraft(
@@ -86,25 +98,35 @@ def create(flow, site=1, student=7, level=1, term="27S"):
     )["id"]
 
 
-def command(flow, id, action, **kwargs):
-    row = flow.db.get(HiringAssignmentEntity, id)
-    return Action(
-        action=action,
-        command_key=uuid4(),
-        offer_id=row.offers[-1].id if row.offers else None,
-        revision=row.revision,
-        **kwargs,
+def command(flow: OfferWorkflow, id: int, action: str, **fields: object) -> Action:
+    row = flow.db.get_one(HiringAssignmentEntity, id)
+    return Action.model_validate(
+        dict(
+            action=action,
+            command_key=uuid4(),
+            offer_id=row.offers[-1].id if row.offers else None,
+            revision=row.revision,
+            **fields,
+        )
     )
 
 
-def issue(flow, site=1, student=7, level=1, term="27S"):
+def issue(
+    flow: OfferWorkflow,
+    site: int = 1,
+    student: int = 7,
+    level: int = 1,
+    term: str = "27S",
+) -> int:
     id = create(flow, site, student, level, term)
     flow.act(user(flow, 1), id, command(flow, id, "Send", deadline=CUTOFF))
     return id
 
 
-def answer(flow, id, decision="Accept"):
-    row = flow.db.get(HiringAssignmentEntity, id)
+def answer(
+    flow: OfferWorkflow, id: int, decision: Literal["Accept", "Decline"] = "Accept"
+) -> schema.DecisionResult:
+    row = flow.db.get_one(HiringAssignmentEntity, id)
     return flow.decision(
         user(flow, row.user_id),
         row.offers[-1].id,
@@ -112,7 +134,7 @@ def answer(flow, id, decision="Accept"):
     )
 
 
-def test_hr_date_defaults_use_last_dated_entry_in_the_term(flow):
+def test_hr_date_defaults_use_last_dated_entry_in_the_term(flow: OfferWorkflow) -> None:
     from backend.services.exceptions import UserPermissionException
 
     hr, colleague = user(flow, 3), user(flow, 4)
@@ -161,12 +183,13 @@ def test_hr_date_defaults_use_last_dated_entry_in_the_term(flow):
     assert flow.i9_date_defaults(hr, "27S") == dict(
         first_work_on=workday.isoformat(), section2_due_on=None
     )
-    assert flow.db.get(
-        HiringAssignmentEntity, first
-    ).i9_record.section2_due_on == workday + timedelta(days=3)
+    fact = flow.db.get_one(HiringAssignmentEntity, first).i9_record
+    assert fact is not None and fact.section2_due_on == workday + timedelta(days=3)
 
 
-def test_manual_identity_and_issue_are_atomic_and_idempotent(flow):
+def test_manual_identity_and_issue_are_atomic_and_idempotent(
+    flow: OfferWorkflow,
+) -> None:
     manual = dict(
         first_name="Avery",
         last_name="Student",
@@ -182,19 +205,19 @@ def test_manual_identity_and_issue_are_atomic_and_idempotent(flow):
     )
     for email in (None, "", "not-an-address", "a" * 250 + "@example.edu"):
         with pytest.raises(ValidationError):
-            NewDraft(**{**new, "manual_hire": {**manual, "email": email}})
+            NewDraft.model_validate({**new, "manual_hire": {**manual, "email": email}})
     for override in ({"email": "maya@example.edu"}, {"pid": 710000007}):
         with pytest.raises(HTTPException) as e:
             flow.create(
                 user(flow, 1),
-                NewDraft(**{**new, "manual_hire": {**manual, **override}}),
+                NewDraft.model_validate({**new, "manual_hire": {**manual, **override}}),
             )
         assert e.value.status_code == 409
         flow.db.rollback()
     assert not flow.db.scalar(
-        select(UserEntity.id).where(UserEntity.pid == manual["pid"])
+        select(UserEntity.id).where(UserEntity.pid == manual.get("pid"))
     )
-    cmd = NewDraft(**new)
+    cmd = NewDraft.model_validate(new)
     saved = flow.create(user(flow, 1), cmd)
     assert flow.create(user(flow, 1), cmd) == saved
     id = saved["id"]
@@ -220,7 +243,9 @@ def test_manual_identity_and_issue_are_atomic_and_idempotent(flow):
     )
 
 
-def test_open_offer_label_on_existing_events_replays_and_filters(flow):
+def test_open_offer_label_on_existing_events_replays_and_filters(
+    flow: OfferWorkflow,
+) -> None:
     from backend.api.academics.hiring_offers import history, roster_rows
 
     id = create(flow)
@@ -229,21 +254,27 @@ def test_open_offer_label_on_existing_events_replays_and_filters(flow):
     event = flow.db.scalar(
         select(HiringEventEntity).where(HiringEventEntity.action == "Send")
     )
+    assert event is not None and event.result is not None
     event.new_status = "Offer Sent"
-    event.result = {**event.result, "status": "Offer Sent"}
+    legacy = event.result.copy()
+    legacy["status"] = "Offer Sent"
+    event.result = legacy
     flow.db.commit()
-    assert flow.act(user(flow, 1), id, send)["status"] == "Offer Open"
+    assert flow.act(user(flow, 1), id, send).get("status") == "Offer Open"
     assert history(id, user(flow, 1), flow)["events"][-1]["status"] == "Offer Open"
     service = HiringService(flow.db, flow.permissions)
-    site = flow.db.get(HiringAssignmentEntity, id).course_site
+    site = flow.db.get_one(HiringAssignmentEntity, id).course_site
     assert (
         roster_rows(flow, service, user(flow, 5), site, "Offer Sent", "")[0]["status"]
         == "Offer Open"
     )
-    assert event.new_status == event.result["status"] == "Offer Sent"
+    stored = event.result
+    assert (
+        stored is not None and stored.get("status") == event.new_status == "Offer Sent"
+    )
 
 
-def test_no_partial_revision_or_short_extension(flow):
+def test_no_partial_revision_or_short_extension(flow: OfferWorkflow) -> None:
     id = issue(flow)
     for cmd in [
         command(flow, id, "Extend", deadline=CUTOFF - timedelta(hours=1)),
@@ -258,7 +289,7 @@ def test_no_partial_revision_or_short_extension(flow):
         with pytest.raises(HTTPException):
             flow.act(user(flow, 1), id, cmd)
         flow.db.rollback()
-    row = flow.db.get(HiringAssignmentEntity, id)
+    row = flow.db.get_one(HiringAssignmentEntity, id)
     assert (
         row.status.value,
         row.revision,
@@ -268,12 +299,12 @@ def test_no_partial_revision_or_short_extension(flow):
     ) == ("Offer Open", 2, 1, 1, CUTOFF)
 
 
-def race(flow, *calls):
+def race[T](flow: OfferWorkflow, *calls: Callable[[OfferWorkflow], T]) -> list[T | int]:
     engine = flow.db.get_bind()
     flow.db.commit()
     barrier = Barrier(len(calls))
 
-    def run(call):
+    def run(call: Callable[[OfferWorkflow], T]) -> T | int:
         with Session(engine) as session:
             svc = OfferWorkflow(session, PermissionService(session))
             barrier.wait(timeout=5)
@@ -288,20 +319,26 @@ def race(flow, *calls):
     return results
 
 
-def test_simultaneous_student_answer_and_withdrawal_have_one_winner(flow):
+def test_simultaneous_student_answer_and_withdrawal_have_one_winner(
+    flow: OfferWorkflow,
+) -> None:
     id = issue(flow)
     withdraw = command(flow, id, "Withdraw")
     yes = Decision(command_key=uuid4(), decision="Accept", revision=withdraw.revision)
+    offer_id = withdraw.offer_id
+    assert offer_id is not None
     results = race(
         flow,
         lambda f: f.act(user(f, 1), id, withdraw),
-        lambda f: f.decision(user(f, 7), withdraw.offer_id, yes),
+        lambda f: f.decision(user(f, 7), offer_id, yes),
     )
     assert sum(isinstance(x, dict) for x in results) == 1 and 409 in results
-    assert flow.db.get(HiringAssignmentEntity, id).revision == 3
+    assert flow.db.get_one(HiringAssignmentEntity, id).revision == 3
 
 
-def test_extension_racing_worker_at_the_exact_cutoff(flow, monkeypatch):
+def test_extension_racing_worker_at_the_exact_cutoff(
+    flow: OfferWorkflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     id = issue(flow)
     extend = command(flow, id, "Extend", deadline=CUTOFF + timedelta(days=1))
     monkeypatch.setattr(offer_records, "now", lambda: CUTOFF)
@@ -318,11 +355,11 @@ def test_extension_racing_worker_at_the_exact_cutoff(flow, monkeypatch):
         == 1
     )
     assert flow.expire_due() == 0
-    row = flow.db.get(HiringAssignmentEntity, id)
+    row = flow.db.get_one(HiringAssignmentEntity, id)
     assert row.status.value == "Offer Expired" and row.offers[0].decision is None
 
 
-def test_paid_acceptance_racing_initiation_joins_same_term(flow):
+def test_paid_acceptance_racing_initiation_joins_same_term(flow: OfferWorkflow) -> None:
     source, peer = issue(flow), issue(flow, site=2)
     answer(flow, source)
     start = command(flow, source, "Initiate I-9")
@@ -334,7 +371,7 @@ def test_paid_acceptance_racing_initiation_joins_same_term(flow):
     assert all(isinstance(result, dict) for result in results)
     for id in (source, peer):
         assert (
-            flow.db.get(HiringAssignmentEntity, id).status
+            flow.db.get_one(HiringAssignmentEntity, id).status
             == offer_records.Status.AWAITING
         )
     assert flow.act(user(flow, 3), source, start) == results[0]
@@ -345,16 +382,33 @@ def test_paid_acceptance_racing_initiation_joins_same_term(flow):
         lambda f: f.act(user(f, 3), source, verify),
         lambda f: f.act(user(f, 4), peer, also_verify),
     )
-    assert first["affected_ids"] == second["affected_ids"] == [source, peer]
+    assert not isinstance(first, int) and not isinstance(second, int)
+    assert "completion_id" in first and "completion_id" in second
+    assert first.get("affected_ids") == second.get("affected_ids") == [source, peer]
     assert first["completion_id"] == second["completion_id"]
     assert flow.db.scalar(select(func.count(TermI9Entity.id))) == 1
 
 
-def test_course_groups_distinguish_verified_acceptances_and_sort_names():
+def test_course_groups_distinguish_verified_acceptances_and_sort_names() -> None:
     # An accepted appointment can be waiting for an invitation or already verified.
     # An awaiting appointment can be on either side of the Section 1 signature.
     rows = [
-        {"id": i, "student": name, "status": status, "cleared_to_start": cleared}
+        schema.RosterAssignment(
+            id=i,
+            user_id=i,
+            course_site_id=1,
+            revision=1,
+            offer_id=None,
+            version=0,
+            deadline=None,
+            ends_on=None,
+            level="UTA",
+            onyen=name,
+            email="",
+            student=name,
+            status=status,
+            cleared_to_start=cleared,
+        )
         for i, (name, status, cleared) in enumerate(
             [
                 ("Zoe", "Student Accepted", False),
@@ -370,7 +424,7 @@ def test_course_groups_distinguish_verified_acceptances_and_sort_names():
         )
     ]
     assert [
-        (r["assignment_group"], r["student"])
+        (r.get("assignment_group"), r["student"])
         for r in offer_records.course_assignments(rows)
     ] == [
         ("Cleared to Work", "confirmed credit"),
@@ -385,7 +439,9 @@ def test_course_groups_distinguish_verified_acceptances_and_sort_names():
     ]
 
 
-def test_acceptance_order_against_verification_determines_hiring_approval(flow):
+def test_acceptance_order_against_verification_determines_hiring_approval(
+    flow: OfferWorkflow,
+) -> None:
     first, late = issue(flow), issue(flow, site=2)
     answer(flow, first)
     flow.act(user(flow, 3), first, command(flow, first, "Initiate I-9"))
@@ -395,22 +451,26 @@ def test_acceptance_order_against_verification_determines_hiring_approval(flow):
         lambda f: f.act(user(f, 3), first, verify),
         lambda f: answer(f, late),
     )
-    assert accepted["decision"] == "Accept"
-    row = flow.db.get(HiringAssignmentEntity, late)
+    assert not isinstance(accepted, int) and not isinstance(verified, int)
+    assert accepted.get("decision") == "Accept"
+    row = flow.db.get_one(HiringAssignmentEntity, late)
     assert row.status == offer_records.Status.ACCEPTED
     assert offer_records.views(flow.db, [row], "instructor", START)[0][
         "cleared_to_start"
     ]
     assert (
-        flow.act(user(flow, 4), late, command(flow, late, "Complete paid hiring"))[
+        flow.act(user(flow, 4), late, command(flow, late, "Complete paid hiring")).get(
             "status"
-        ]
+        )
         == "Hiring Completed"
     )
-    assert offer_records.term_i9(flow.db, row).id == verified["completion_id"]
+    fact = offer_records.term_i9(flow.db, row)
+    assert fact is not None and fact.id == verified.get("completion_id")
 
 
-def test_in_progress_i9_scope_and_persistence_after_first_job_ends(flow):
+def test_in_progress_i9_scope_and_persistence_after_first_job_ends(
+    flow: OfferWorkflow,
+) -> None:
     flow.db.add(HiringCycleEntity(term_id="26F", default_deadline=CUTOFF))
     prior = issue(flow, site=20, term="26F")
     source, current, future, ended = [issue(flow, site=i) for i in (1, 2, 3, 4)]
@@ -421,14 +481,14 @@ def test_in_progress_i9_scope_and_persistence_after_first_job_ends(flow):
     answer(flow, declined, "Decline")
     for id in (prior, source, current, ended, waived, credit, other):
         answer(flow, id)
-    flow.db.get(HiringAssignmentEntity, ended).ends_on = START.date()
+    flow.db.get_one(HiringAssignmentEntity, ended).ends_on = START.date()
     flow.act(
         user(flow, 3),
         waived,
         command(flow, waived, "Complete paid hiring", confirmed=True),
     )
     event = flow.act(user(flow, 3), source, command(flow, source, "Initiate I-9"))
-    assert event["affected_ids"] == [source, current]
+    assert event.get("affected_ids") == [source, current]
     status = offer_records.Status
     for id, expected in (
         (prior, status.ACCEPTED),
@@ -440,38 +500,43 @@ def test_in_progress_i9_scope_and_persistence_after_first_job_ends(flow):
         (waived, status.COMPLETED),
     ):
         assert (
-            offer_records.state(flow.db.get(HiringAssignmentEntity, id), START)
+            offer_records.state(flow.db.get_one(HiringAssignmentEntity, id), START)
             == expected
         )
     for id in (source, current):
-        flow.db.get(HiringAssignmentEntity, id).ends_on = START.date()
+        flow.db.get_one(HiringAssignmentEntity, id).ends_on = START.date()
     flow.db.commit()
     receipt = answer(flow, future)
-    assert receipt["status"] == "Awaiting I-9"
+    assert receipt.get("status") == "Awaiting I-9"
     verify = flow.act(
         user(flow, 3), future, command(flow, future, "Verify term I-9", confirmed=True)
     )
-    assert verify["affected_ids"] == [future]
+    assert verify.get("affected_ids") == [future]
     after = issue(flow, site=7)
-    assert answer(flow, after)["status"] == "Student Accepted"
-    row = flow.db.get(HiringAssignmentEntity, after)
+    assert answer(flow, after).get("status") == "Student Accepted"
+    row = flow.db.get_one(HiringAssignmentEntity, after)
     assert offer_records.views(flow.db, [row], "student", START)[0]["term_i9_verified"]
     assert offer_records.views(flow.db, [row], "hr", START)[0]["i9"] == "Complete"
     assert (
-        flow.act(user(flow, 3), after, command(flow, after, "Complete paid hiring"))[
-            "status"
-        ]
+        flow.act(
+            user(flow, 3), after, command(flow, after, "Complete paid hiring")
+        ).get("status")
         == "Hiring Completed"
     )
-    assert flow.db.get(IssuedOfferEntity, receipt["offer_id"]).terms == receipt["terms"]
+    assert (
+        flow.db.get_one(IssuedOfferEntity, receipt["offer_id"]).terms
+        == receipt["terms"]
+    )
 
 
-def run_migration(session, operation):
+def run_migration(session: Session, operation: Callable[[], None]) -> None:
     with Operations.context(MigrationContext.configure(session.connection())):
         operation()
 
 
-def test_migration_preserves_historical_rates_assignments_and_reviews(flow):
+def test_migration_preserves_historical_rates_assignments_and_reviews(
+    flow: OfferWorkflow,
+) -> None:
     db = flow.db
     # These two undergraduate loads have no replacement on their pay/credit track.
     db.add_all(
@@ -519,7 +584,7 @@ def test_migration_preserves_historical_rates_assignments_and_reviews(flow):
     }
     assert levels["Other paid"].catalog == levels["Other credit"].catalog == "all"
     assert not levels["Other credit"].is_active
-    assert db.get(HiringCycleEntity, "27S").default_deadline == CUTOFF
+    assert db.get_one(HiringCycleEntity, "27S").default_deadline == CUTOFF
     prior = db.scalars(select(HiringAssignmentEntity)).one()
     assert (
         prior.term_id,
@@ -533,7 +598,7 @@ def test_migration_preserves_historical_rates_assignments_and_reviews(flow):
     assert review.preference == 0 and review.desired_level_id is None
 
 
-def test_migration_refuses_a_prelaunch_spring_placement(flow):
+def test_migration_refuses_a_prelaunch_spring_placement(flow: OfferWorkflow) -> None:
     db = flow.db
     run_migration(db, hiring_migration.downgrade)
     db.execute(
@@ -560,14 +625,16 @@ def test_migration_refuses_a_prelaunch_spring_placement(flow):
     assert db.scalar(text("SELECT to_regclass('academics__hiring__offer')")) is None
 
 
-def test_migration_can_precede_the_spring_term(session):
+def test_migration_can_precede_the_spring_term(session: Session) -> None:
     run_migration(session, hiring_migration.downgrade)
     run_migration(session, hiring_migration.upgrade)
     assert session.scalar(select(func.count(HiringCycleEntity.term_id))) == 0
     assert session.scalar(select(func.count(HiringLevelEntity.id))) == 3
 
 
-def test_existing_conditional_case_can_still_be_released_and_replaced(flow):
+def test_existing_conditional_case_can_still_be_released_and_replaced(
+    flow: OfferWorkflow,
+) -> None:
     id = issue(flow)
     receipt = answer(flow, id)
     event = HiringEventEntity(
@@ -628,24 +695,30 @@ def test_existing_conditional_case_can_still_be_released_and_replaced(flow):
     )
     answer(flow, replacement, "Decline")
     assert (
-        offer_records.state(flow.db.get(HiringAssignmentEntity, id), START).value
+        offer_records.state(flow.db.get_one(HiringAssignmentEntity, id), START).value
         == "Ended"
     )
-    assert flow.db.get(IssuedOfferEntity, receipt["offer_id"]).terms == receipt["terms"]
-    assert flow.db.get(HRChangeEntity, case_id).replacement_id == replacement
+    assert (
+        flow.db.get_one(IssuedOfferEntity, receipt["offer_id"]).terms
+        == receipt["terms"]
+    )
+    assert flow.db.get_one(HRChangeEntity, case_id).replacement_id == replacement
 
 
-def test_open_level_edit_keeps_deadline_and_signs_only_terms_seen(flow):
+def test_open_level_edit_keeps_deadline_and_signs_only_terms_seen(
+    flow: OfferWorkflow,
+) -> None:
     id = issue(flow)
     cmd = command(flow, id, "Change Hiring Level", terms={"level_id": 2})
     decision = Decision(command_key=uuid4(), decision="Accept", revision=cmd.revision)
     saved = flow.act(user(flow, 1), id, cmd)
     assert flow.act(user(flow, 1), id, cmd) == saved
+    assert cmd.offer_id is not None
     with pytest.raises(HTTPException) as stale:
         flow.decision(user(flow, 7), cmd.offer_id, decision)
     assert stale.value.status_code == 409
     flow.db.rollback()
-    row = flow.db.get(HiringAssignmentEntity, id)
+    row = flow.db.get_one(HiringAssignmentEntity, id)
     offer = row.offers[0]
     assert (
         row.offer_version,
@@ -655,6 +728,7 @@ def test_open_level_edit_keeps_deadline_and_signs_only_terms_seen(flow):
         offer.decided_at,
     ) == (1, cmd.offer_id, CUTOFF, CUTOFF, None)
     assert offer.terms["level_id"] == 1
+    assert offer.updated_terms is not None
     assert offer.updated_terms["level_id"] == row.hiring_level_id == 2
     receipt = answer(flow, id)
     assert receipt["terms"]["compensation"] == "1000.00"
@@ -662,7 +736,9 @@ def test_open_level_edit_keeps_deadline_and_signs_only_terms_seen(flow):
     assert not flow.db.scalar(select(HRChangeEntity.id))
 
 
-def test_downgrade_refuses_to_discard_decisions_and_open_offers(flow):
+def test_downgrade_refuses_to_discard_decisions_and_open_offers(
+    flow: OfferWorkflow,
+) -> None:
     accepted = issue(flow)
     signed = answer(flow, accepted)
     declined = issue(flow, site=2)
@@ -675,42 +751,52 @@ def test_downgrade_refuses_to_discard_decisions_and_open_offers(flow):
         run_migration(flow.db, hiring_migration.downgrade)
     flow.db.expire_all()
     for receipt in (signed, refused):
-        offer = flow.db.get(IssuedOfferEntity, receipt["offer_id"])
+        offer = flow.db.get_one(IssuedOfferEntity, receipt["offer_id"])
         assert offer.decision_terms == offer.terms == receipt["terms"]
+        assert offer.decided_at is not None and isinstance(receipt["at"], str)
         assert (
             offer.decided_at.isoformat()
             == datetime.fromisoformat(receipt["at"]).isoformat()
         )
-    assert flow.db.get(HiringAssignmentEntity, pending).offers[0].decision_terms is None
+    assert (
+        flow.db.get_one(HiringAssignmentEntity, pending).offers[0].decision_terms
+        is None
+    )
 
 
-def test_open_level_edit_racing_acceptance_has_one_winner(flow):
+def test_open_level_edit_racing_acceptance_has_one_winner(flow: OfferWorkflow) -> None:
     id = issue(flow)
     change = command(flow, id, "Change Hiring Level", terms={"level_id": 2})
     accept = Decision(command_key=uuid4(), decision="Accept", revision=change.revision)
+    offer_id = change.offer_id
+    assert offer_id is not None
     results = race(
         flow,
         lambda f: f.act(user(f, 1), id, change),
-        lambda f: f.decision(user(f, 7), change.offer_id, accept),
+        lambda f: f.decision(user(f, 7), offer_id, accept),
     )
     assert sum(isinstance(x, dict) for x in results) == 1 and 409 in results
     assert not flow.db.scalar(select(HRChangeEntity.id))
-    offer = flow.db.get(IssuedOfferEntity, change.offer_id)
+    offer = flow.db.get_one(IssuedOfferEntity, change.offer_id)
     if offer.decision:
+        assert offer.decision_terms is not None
         assert offer.decision_terms["level_id"] == 1
     else:
+        assert offer.updated_terms is not None
         assert offer.updated_terms["level_id"] == 2
 
 
 @pytest.mark.parametrize("hr_action", [None, "Initiate I-9", "Complete paid hiring"])
-def test_paid_level_change_preserves_decision_and_onboarding(flow, hr_action):
+def test_paid_level_change_preserves_decision_and_onboarding(
+    flow: OfferWorkflow, hr_action: str | None
+) -> None:
     from backend.api.academics.hiring_offers import change_action, mine
 
     id = issue(flow)
     receipt = answer(flow, id)
     if hr_action:
         flow.act(user(flow, 3), id, command(flow, id, hr_action, confirmed=True))
-    row = flow.db.get(HiringAssignmentEntity, id)
+    row = flow.db.get_one(HiringAssignmentEntity, id)
     before = row.status, row.i9_requirement, row.hr_started_at, row.ends_on
     cmd = command(flow, id, "Change Hiring Level", terms={"level_id": 2})
     result = flow.act(user(flow, 1), id, cmd)
@@ -730,7 +816,7 @@ def test_paid_level_change_preserves_decision_and_onboarding(flow, hr_action):
     processed = change_action(case["id"], paid, user(flow, 3), flow)
     assert change_action(case["id"], paid, user(flow, 3), flow) == processed
     case = flow.payroll.list("27S", START)[0]
-    assert (case["case_status"], case["owner"], case["resolved_at"]) == (
+    assert (case["case_status"], case["owner"], case.get("resolved_at")) == (
         "Resolved",
         "Tatyana Payroll",
         START,
@@ -750,7 +836,9 @@ def test_paid_level_change_preserves_decision_and_onboarding(flow, hr_action):
     assert answer(flow, id)["terms"] == receipt["terms"]
 
 
-def test_multiple_level_changes_must_be_processed_in_order(flow, monkeypatch):
+def test_multiple_level_changes_must_be_processed_in_order(
+    flow: OfferWorkflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from backend.api.academics.hiring_offers import change_action
 
     id = issue(flow)
@@ -767,6 +855,7 @@ def test_multiple_level_changes_must_be_processed_in_order(flow, monkeypatch):
         id,
         command(flow, id, "Change Hiring Level", terms={"level_id": 1}),
     )
+    assert "case_id" in first and "case_id" in second
     process = CaseAction(command_key=uuid4(), action="Mark as Processed", revision=1)
     with pytest.raises(HTTPException) as out_of_order:
         change_action(second["case_id"], process, user(flow, 3), flow)
@@ -789,7 +878,9 @@ def test_multiple_level_changes_must_be_processed_in_order(flow, monkeypatch):
     assert second_case["owner"] == "Ashleigh Payroll"
 
 
-def test_acceptance_starts_onboarding_for_the_current_open_offer_terms(flow):
+def test_acceptance_starts_onboarding_for_the_current_open_offer_terms(
+    flow: OfferWorkflow,
+) -> None:
     other = issue(flow)
     answer(flow, other)
     flow.act(user(flow, 3), other, command(flow, other, "Initiate I-9"))
@@ -804,11 +895,13 @@ def test_acceptance_starts_onboarding_for_the_current_open_offer_terms(flow):
             command(flow, id, "Change Hiring Level", terms={"level_id": new}),
         )
         receipt = answer(flow, id)
-        assert (receipt["status"], receipt["terms"]["level_id"]) == (status, new)
+        assert (receipt.get("status"), receipt["terms"]["level_id"]) == (status, new)
     assert not flow.db.scalar(select(HRChangeEntity.id))
 
 
-def test_level_changes_stay_in_the_awarded_track_and_active_catalog(flow):
+def test_level_changes_stay_in_the_awarded_track_and_active_catalog(
+    flow: OfferWorkflow,
+) -> None:
     id = issue(flow)
     answer(flow, id)
     for bad_level in (1, 3):  # same level and paid-to-credit switch
@@ -820,7 +913,7 @@ def test_level_changes_stay_in_the_awarded_track_and_active_catalog(flow):
             )
         assert error.value.status_code == 422
         flow.db.rollback()
-    level = flow.db.get(HiringLevelEntity, 2)
+    level = flow.db.get_one(HiringLevelEntity, 2)
     level.is_active = False
     flow.db.commit()
     with pytest.raises(HTTPException):
@@ -848,14 +941,16 @@ def test_level_changes_stay_in_the_awarded_track_and_active_catalog(flow):
         command(flow, credit, "Change Hiring Level", terms={"level_id": extra.id}),
     )
     assert not flow.db.scalar(select(HRChangeEntity.id))
-    row = flow.db.get(HiringAssignmentEntity, credit)
+    row = flow.db.get_one(HiringAssignmentEntity, credit)
     assert (
         offer_records.terms(row)["level"] == "10h credit"
         and row.offers[0].decision_terms == receipt["terms"]
     )
 
 
-def test_budget_fixture_and_active_course_checkmarks(flow, monkeypatch):
+def test_budget_fixture_and_active_course_checkmarks(
+    flow: OfferWorkflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Cece's nine-row fixture spans all eight business states and the credit track.
     create(flow)
     sent = issue(flow, student=8)
@@ -887,7 +982,7 @@ def test_budget_fixture_and_active_course_checkmarks(flow, monkeypatch):
     assert flow.expire_due() == 1
     service = HiringService(flow.db, flow.permissions)
 
-    def totals():
+    def totals() -> tuple[float, list[int]]:
         site = next(
             s
             for s in service.get_hiring_admin_overview(user(flow, 1), "27S").sites
@@ -895,6 +990,11 @@ def test_budget_fixture_and_active_course_checkmarks(flow, monkeypatch):
         )
         detail = service.get_hiring_admin_course_overview(user(flow, 1), 1)
         assert detail.total_cost == site.total_cost
+        assert (
+            detail.active_assignment_ids is not None
+            and site.active_assignment_ids is not None
+        )
+        assert site.workflow_assignments is not None
         assert set(detail.active_assignment_ids) == set(site.active_assignment_ids)
         expired_row = next(
             row for row in site.workflow_assignments if row["id"] == expired
@@ -920,7 +1020,7 @@ def test_budget_fixture_and_active_course_checkmarks(flow, monkeypatch):
     assert cost == 8000 and sent in active
 
 
-def test_hr_history_starts_at_acceptance(flow):
+def test_hr_history_starts_at_acceptance(flow: OfferWorkflow) -> None:
     from backend.api.academics.hiring_offers import history
 
     id = issue(flow)
@@ -932,7 +1032,9 @@ def test_hr_history_starts_at_acceptance(flow):
     assert history(id, user(flow, 3), flow)["versions"][0]["decision"] == "Accept"
 
 
-def test_coordinator_can_read_course_applicants_but_ranking_is_site_scoped(flow):
+def test_coordinator_can_read_course_applicants_but_ranking_is_site_scoped(
+    flow: OfferWorkflow,
+) -> None:
     from backend.entities import PermissionEntity
     from backend.services.exceptions import UserPermissionException
 
@@ -956,7 +1058,9 @@ def test_coordinator_can_read_course_applicants_but_ranking_is_site_scoped(flow)
         service.get_status(delegate, 2)
 
 
-def test_personal_offer_inbox_and_home_notice_are_owner_scoped(flow, monkeypatch):
+def test_personal_offer_inbox_and_home_notice_are_owner_scoped(
+    flow: OfferWorkflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from backend.api.academics.hiring_offers import mine, my_offer_summary
 
     student = user(flow, 7)
@@ -964,7 +1068,7 @@ def test_personal_offer_inbox_and_home_notice_are_owner_scoped(flow, monkeypatch
     issued = issue(flow)
     issue(flow, student=8)
 
-    def read(pending=False):
+    def read(pending: bool = False) -> list[schema.StudentOffer]:
         return mine(term_id=None, pending_only=pending, subject=student, flow=flow)
 
     assert my_offer_summary(student, flow) == {"pending": 1, "historical": 0}
@@ -977,14 +1081,16 @@ def test_personal_offer_inbox_and_home_notice_are_owner_scoped(flow, monkeypatch
     assert read()[0]["status"] == "Offer Expired"
 
 
-def test_personal_profile_contains_only_current_open_offer_notices(flow, monkeypatch):
+def test_personal_profile_contains_only_current_open_offer_notices(
+    flow: OfferWorkflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from backend.api.profile import read_profile
     from backend.services.user import UserService
 
     service = UserService(flow.db, PermissionService(flow.db))
     student = user(flow, 7)
 
-    def notices(pid, onyen):
+    def notices(pid: int, onyen: str) -> list[PendingTAOffer]:
         return read_profile((pid, onyen), service).pending_ta_offers
 
     assert notices(799999999, "newuser") == []
@@ -996,7 +1102,7 @@ def test_personal_profile_contains_only_current_open_offer_notices(flow, monkeyp
     flow.act(lead, earlier, command(flow, earlier, "Send", deadline=deadline))
     issue(flow, site=4, student=8)
 
-    def personal():
+    def personal() -> list[PendingTAOffer]:
         return notices(student.pid, student.onyen)
 
     assert [notice.model_dump() for notice in personal()] == [
@@ -1009,7 +1115,9 @@ def test_personal_profile_contains_only_current_open_offer_notices(flow, monkeyp
     assert personal() == []
 
 
-def test_profile_counts_appointments_across_terms_and_revisions(flow, monkeypatch):
+def test_profile_counts_appointments_across_terms_and_revisions(
+    flow: OfferWorkflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from backend.api.academics.hiring_offers import mine, my_offer_summary
 
     flow.db.add(HiringCycleEntity(term_id="26F", default_deadline=CUTOFF))
@@ -1050,13 +1158,17 @@ def test_profile_counts_appointments_across_terms_and_revisions(flow, monkeypatc
     ],
 )
 def test_desired_level_matches_application_and_active_term_catalog(
-    flow, kind, program, expected, loads
-):
+    flow: OfferWorkflow,
+    kind: str,
+    program: str | None,
+    expected: str | None,
+    loads: set[float],
+) -> None:
     from backend.entities import ApplicationEntity
 
     service = HiringService(flow.db, flow.permissions)
     review = service.get_status(user(flow, 5), 7).preferred[0]
-    application = flow.db.get(ApplicationEntity, review.application_id)
+    application = flow.db.get_one(ApplicationEntity, review.application_id)
     application.type, application.program_pursued = kind, program
     for name, active, catalog in [
         ("Legacy rate", True, "legacy"),
@@ -1094,11 +1206,12 @@ def test_desired_level_matches_application_and_active_term_catalog(
         )
 
 
-def test_desired_level_is_an_optional_site_scoped_override(flow):
+def test_desired_level_is_an_optional_site_scoped_override(flow: OfferWorkflow) -> None:
     service = HiringService(flow.db, flow.permissions)
     instructor, coordinator = user(flow, 5), user(flow, 1)
     status = service.get_status(instructor, 7)
     review = status.preferred[0]
+    assert review.id is not None
     half = next(l.id for l in review.level_options if l.load == 0.5)
     with pytest.raises(HTTPException) as denied:
         service.set_desired_level(coordinator, 7, review.id, half)
@@ -1110,6 +1223,7 @@ def test_desired_level_is_an_optional_site_scoped_override(flow):
         phd = flow.db.scalar(
             select(HiringLevelEntity).where(HiringLevelEntity.title == "1.0 PhD TA")
         )
+        assert phd is not None
         service.set_desired_level(instructor, 7, review.id, phd.id)
     assert wrong_program.value.status_code == 422
     assert service.set_desired_level(instructor, 7, review.id, half) == half
@@ -1130,7 +1244,7 @@ def test_desired_level_is_an_optional_site_scoped_override(flow):
         is None
     )
     service.set_desired_level(instructor, 7, review.id, half)
-    flow.db.get(HiringLevelEntity, half).is_active = False
+    flow.db.get_one(HiringLevelEntity, half).is_active = False
     flow.db.commit()
     with pytest.raises(HTTPException) as inactive:
         service.set_desired_level(instructor, 7, review.id, half)
@@ -1142,9 +1256,9 @@ def test_desired_level_is_an_optional_site_scoped_override(flow):
     )
 
 
-def test_only_the_chosen_level_sets_offer_terms(flow):
+def test_only_the_chosen_level_sets_offer_terms(flow: OfferWorkflow) -> None:
     id = issue(flow)
-    terms = flow.db.get(HiringAssignmentEntity, id).offers[0].terms
+    terms = flow.db.get_one(HiringAssignmentEntity, id).offers[0].terms
     assert (terms["level"], terms["load"], terms["compensation"]) == (
         "10h paid",
         1,
@@ -1160,7 +1274,9 @@ def test_only_the_chosen_level_sets_offer_terms(flow):
         )
 
 
-def test_instructor_sees_only_higher_ranked_sections_and_their_instructors(flow):
+def test_instructor_sees_only_higher_ranked_sections_and_their_instructors(
+    flow: OfferWorkflow,
+) -> None:
     from sqlalchemy import delete
     from backend.entities import ApplicationReviewEntity
     from backend.entities.academics import SectionEntity, SectionMemberEntity
@@ -1179,12 +1295,14 @@ def test_instructor_sees_only_higher_ranked_sections_and_their_instructors(flow)
         )
     )
 
-    def section(site, number="001"):
-        return db.scalar(
+    assert review is not None
+
+    def section(site: int, number: str = "001") -> SectionEntity:
+        return db.scalars(
             select(SectionEntity).where(
                 SectionEntity.course_site_id == site, SectionEntity.number == number
             )
-        )
+        ).one()
 
     first, current = section(1, "002"), section(7)
     unstaffed = SectionEntity(
@@ -1223,7 +1341,7 @@ def test_instructor_sees_only_higher_ranked_sections_and_their_instructors(flow)
     assert higher[1].instructors == []
     assert service.get_higher_ranked_selections(user(flow, 1), 7, review.id) == higher
     first_review = service.get_status(instructor, 1).not_processed[0]
-    assert first_review.applicant_course_ranking == 1
+    assert first_review.id is not None and first_review.applicant_course_ranking == 1
     assert service.get_higher_ranked_selections(instructor, 1, first_review.id) == []
     with pytest.raises(HTTPException) as wrong_course:
         service.get_higher_ranked_selections(instructor, 1, review.id)
@@ -1246,8 +1364,8 @@ def test_instructor_sees_only_higher_ranked_sections_and_their_instructors(flow)
 
 
 def test_section_one_shares_readiness_without_completing_hiring_or_exposing_peer_history(
-    flow,
-):
+    flow: OfferWorkflow,
+) -> None:
     from backend.api.academics.hiring_offers import history, roster_rows
     from backend.entities import PermissionEntity
     from backend.models.academics.hiring.offer_workflow import Onboarding
@@ -1260,26 +1378,28 @@ def test_section_one_shares_readiness_without_completing_hiring_or_exposing_peer
     for id in (first, second, credit):
         answer(flow, id)
 
-    def view(id, audience):
+    def view(
+        id: int, audience: schema.Audience
+    ) -> schema.StudentOffer | schema.StaffPlacement | schema.RosterAssignment:
         return offer_records.views(
-            flow.db, [flow.db.get(HiringAssignmentEntity, id)], audience, START
+            flow.db, [flow.db.get_one(HiringAssignmentEntity, id)], audience, START
         )[0]
 
     flow.act(
         hr, first, command(flow, first, "Initiate I-9", first_work_on=START.date())
     )
-    assert view(late, "admin")["i9_stage"] is None
-    assert view(credit, "admin")["i9_stage"] is None
-    assert view(first, "student")["first_work_on"] == START.date()
-    assert view(second, "student")["section2_due_on"] == START.date() + timedelta(
+    assert view(late, "admin").get("i9_stage", "missing") is None
+    assert view(credit, "admin").get("i9_stage", "missing") is None
+    assert view(first, "student").get("first_work_on") == START.date()
+    assert view(second, "student").get("section2_due_on") == START.date() + timedelta(
         days=3
     )
     for id in (late, credit):
         assert "section2_due_on" not in view(id, "student")
     assert (
-        view(first, "instructor")["i9_stage"]
-        == view(first, "admin")["i9_stage"]
-        == view(first, "hr")["i9_stage"]
+        view(first, "instructor").get("i9_stage")
+        == view(first, "admin").get("i9_stage")
+        == view(first, "hr").get("i9_stage")
         == "Invitation sent"
     )
     with pytest.raises(UserPermissionException):
@@ -1298,26 +1418,26 @@ def test_section_one_shares_readiness_without_completing_hiring_or_exposing_peer
     signed = flow.act(
         hr, second, command(flow, second, "Record Section 1 signed", confirmed=True)
     )
-    assert signed["affected_ids"] == [first, second]
-    assert answer(flow, late)["status"] == "Awaiting I-9"
+    assert signed.get("affected_ids") == [first, second]
+    assert answer(flow, late).get("status") == "Awaiting I-9"
     for id in (first, second, late):
         assert (
             view(id, "student")["cleared_to_start"]
             and view(id, "instructor")["cleared_to_start"]
         )
         assert (
-            view(id, "instructor")["i9_stage"]
-            == view(id, "admin")["i9_stage"]
-            == view(id, "hr")["i9_stage"]
+            view(id, "instructor").get("i9_stage")
+            == view(id, "admin").get("i9_stage")
+            == view(id, "hr").get("i9_stage")
             == "Section 1 signed"
         )
-        assert view(id, "hr")["section2_due_on"] == START.date() + timedelta(days=3)
-        assert (
-            view(id, "student")["section2_due_on"] == view(id, "hr")["section2_due_on"]
+        assert view(id, "hr").get("section2_due_on") == START.date() + timedelta(days=3)
+        assert view(id, "student").get("section2_due_on") == view(id, "hr").get(
+            "section2_due_on"
         )
         assert "first_work_on" not in view(id, "student")
     assert not view(credit, "student")["cleared_to_start"]
-    row = flow.db.get(HiringAssignmentEntity, first)
+    row = flow.db.get_one(HiringAssignmentEntity, first)
     # A delegated roster reader can see the group, but only a supervisor or
     # hiring administrator sees the I-9 milestone behind the instructor badge.
     flow.db.add(
@@ -1335,8 +1455,8 @@ def test_section_one_shares_readiness_without_completing_hiring_or_exposing_peer
     delegated_row = roster_rows(flow, roster, user(flow, 10), row.course_site, "", "")[
         0
     ]
-    assert instructor_row["i9_stage"] == "Section 1 signed"
-    assert delegated_row["assignment_group"] == "Cleared to Work"
+    assert instructor_row.get("i9_stage") == "Section 1 signed"
+    assert delegated_row.get("assignment_group") == "Cleared to Work"
     assert "i9_stage" not in delegated_row
     flow.onboarding(
         hr,
@@ -1378,14 +1498,14 @@ def test_section_one_shares_readiness_without_completing_hiring_or_exposing_peer
         assert "section2_due_on" not in view(id, "student")
     assert history(first, user(flow, 6), flow)["i9_stage"] == "Section 2 certified"
     for id in (first, second, late):
-        flow.db.get(HiringAssignmentEntity, id).ends_on = START.date() - timedelta(
+        flow.db.get_one(HiringAssignmentEntity, id).ends_on = START.date() - timedelta(
             days=1
         )
     flow.db.commit()
     rehire = issue(flow, site=5)
     answer(flow, rehire)
     assert (
-        view(rehire, "hr")["i9_stage"] == "Needs review"
+        view(rehire, "hr").get("i9_stage") == "Needs review"
         and not view(rehire, "student")["cleared_to_start"]
     )
     flow.act(hr, rehire, command(flow, rehire, "Confirm existing I-9", confirmed=True))
@@ -1396,8 +1516,8 @@ def test_section_one_shares_readiness_without_completing_hiring_or_exposing_peer
 
 
 def test_hr_queue_combines_filters_and_keeps_partial_saves_and_invitations_idempotent(
-    flow,
-):
+    flow: OfferWorkflow,
+) -> None:
     from backend.services.academics import hr_appointments
     from backend.api.academics.hiring_offers import bulk_updates
     from backend.models.academics.hiring.offer_workflow import PayrollEdit, Invitation
@@ -1406,7 +1526,7 @@ def test_hr_queue_combines_filters_and_keeps_partial_saves_and_invitations_idemp
     for id in (first, peer, other):
         answer(flow, id)
     hr = user(flow, 3)
-    filters = {
+    filters: schema.AppointmentQuery = {
         "scope": "paid",
         "course": "COMP 211",
         "instructor": "cole@example.edu",
@@ -1414,14 +1534,14 @@ def test_hr_queue_combines_filters_and_keeps_partial_saves_and_invitations_idemp
         "missing": True,
     }
 
-    def read(filters):
+    def read(filters: schema.AppointmentQuery) -> schema.AppointmentPage:
         return hr_appointments.appointment_page(flow, hr, "27S", filters, 0, 25)
 
     page = read(filters)
     assert (
-        page["total"] == 3
+        page.get("total") == 3
         and page["length"] == 1
-        and page["items"][0]["covered_count"] == 2
+        and page["items"][0].get("covered_count") == 2
     )
     options = hr_appointments.filter_options(flow, hr, "27S")
     assert {i["value"] for i in options["instructors"]} == {
@@ -1432,19 +1552,21 @@ def test_hr_queue_combines_filters_and_keeps_partial_saves_and_invitations_idemp
     edits = [
         PayrollEdit(
             id=id,
-            revision=flow.db.get(HiringAssignmentEntity, id).revision + (id == other),
+            revision=flow.db.get_one(HiringAssignmentEntity, id).revision
+            + (id == other),
             command_key=uuid4(),
             position_number="00073",
         )
         for id in (first, other)
     ]
     results = bulk_updates("27S", edits, hr, flow)
-    assert results[0].get("error") is None and results[1]["code"] == 409
+    assert results[0].get("error") is None and results[1].get("code") == 409
     assert bulk_updates("27S", edits, hr, flow) == results
     row = read({**filters, "filter": "00073"})["items"][0]
     assert (
         row["id"] == first and row["position_number"] == "00073" and row["epar"] == ""
     )
+    assert row["offer_id"] is not None
     item = Invitation(
         id=first,
         revision=row["revision"],
@@ -1452,7 +1574,7 @@ def test_hr_queue_combines_filters_and_keeps_partial_saves_and_invitations_idemp
         offer_id=row["offer_id"],
     )
     sent = bulk_updates("27S", [item], hr, flow, invite=True)
-    assert sent[0]["affected_ids"] == [first, peer]
+    assert sent[0].get("affected_ids") == [first, peer]
     assert bulk_updates("27S", [item], hr, flow, invite=True) == sent
     assert read({"scope": "paid", "stage": "Invitation sent"})["length"] == 2
     from backend.services.exceptions import UserPermissionException
@@ -1465,14 +1587,16 @@ def test_hr_queue_combines_filters_and_keeps_partial_saves_and_invitations_idemp
         )
 
 
-def test_hr_pagination_with_more_than_a_hundred_appointments(flow):
+def test_hr_pagination_with_more_than_a_hundred_appointments(
+    flow: OfferWorkflow,
+) -> None:
     from backend.services.academics.hr_appointments import appointment_page
 
     # Exercise the production queue against realistic volume with already accepted
     # records. Browser stories separately exercise every step that creates them.
     template = issue(flow)
     answer(flow, template)
-    source = flow.db.get(HiringAssignmentEntity, template)
+    source = flow.db.get_one(HiringAssignmentEntity, template)
     snapshot = source.offers[-1].terms
     for i in range(101):
         person = UserEntity(
@@ -1515,7 +1639,7 @@ def test_hr_pagination_with_more_than_a_hundred_appointments(flow):
         for i in range(3)
     ]
     assert [len(p["items"]) for p in pages] == [50, 50, 2]
-    assert all(p["total"] == p["length"] == 102 for p in pages)
+    assert all(p.get("total") == p["length"] == 102 for p in pages)
     assert len({r["id"] for p in pages for r in p["items"]}) == 102
     result = appointment_page(
         flow,
@@ -1525,4 +1649,4 @@ def test_hr_pagination_with_more_than_a_hundred_appointments(flow):
         0,
         25,
     )
-    assert result["length"] == 1 and result["items"][0]["pid"] == 740000100
+    assert result["length"] == 1 and result["items"][0].get("pid") == 740000100

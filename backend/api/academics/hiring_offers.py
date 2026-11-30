@@ -1,5 +1,7 @@
 """API for the term-scoped offer, receipt and HR workflow."""
 
+from collections.abc import Callable, Iterable, Mapping, Sequence
+
 import csv
 import io
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,6 +17,9 @@ from backend.entities import (
     UserEntity,
     IssuedOfferEntity,
 )
+from backend.entities.office_hours import CourseSiteEntity
+from backend.models.academics.hiring import offer_responses as schema
+from backend.models.pagination import PaginationParams
 from backend.models.user import User
 from backend.models.academics.hiring.offer_workflow import (
     Action,
@@ -28,7 +33,8 @@ from backend.models.academics.hiring.offer_workflow import (
     I9DateDefaults,
 )
 from backend.services.academics.hiring import HiringService
-from backend.services.academics.offer_workflow import OfferWorkflow, Mutation
+from backend.services.academics.offer_workflow import OfferWorkflow
+from backend.services.academics.offer_mutation import Mutation
 from backend.services.academics import offer_records as records
 from backend.services.academics.offer_records import require
 
@@ -41,9 +47,8 @@ def instructor_navigation(
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
     hiring: HiringService = Depends(),
-):
-    from backend.entities.office_hours import CourseSiteEntity
-
+) -> schema.HiringNavigation:
+    """Return the hiring tabs this user can open and whether the course has released assignments."""
     site = flow.get(CourseSiteEntity, site_id)
     uses_offers = site.term.hiring_cycle is not None
     instructor = hiring._is_instructor(subject, site)
@@ -56,7 +61,7 @@ def instructor_navigation(
         )
     ):
         require(preferences, "You do not have hiring access for this course.", 403)
-        return dict(
+        return schema.HiringNavigation(
             can_view_preferences=True,
             has_assignments=False,
             has_active=False,
@@ -83,11 +88,11 @@ def instructor_navigation(
     has_any, has_active = flow.db.execute(
         select(visible.exists(), active.exists())
     ).one()
-    return dict(
+    return schema.HiringNavigation(
         can_view_preferences=preferences,
         has_assignments=has_any,
         has_active=has_active,
-        roster=dict(
+        roster=schema.RosterCourse(
             title=site.title, term_name=site.term.name, uses_offers=uses_offers
         ),
     )
@@ -96,7 +101,7 @@ def instructor_navigation(
 @api.get("/offers/mine/summary")
 def my_offer_summary(
     subject: User = Depends(registered_user), flow: OfferWorkflow = Depends()
-) -> dict[str, int]:
+) -> schema.OfferCounts:
     """Count each personal appointment once across all semesters."""
     query = records.current_issued_offers(subject.id).with_only_columns(
         func.count(Assignment.id),
@@ -112,7 +117,7 @@ def mine(
     pending_only: bool = False,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> list[schema.StudentOffer]:
     """Read the assignee's issued offers across enabled terms or just one term."""
     at = records.now()
     query = records.current_issued_offers(subject.id).options(
@@ -132,12 +137,14 @@ def mine(
 @api.get("/admin/student/{pid}/identity")
 def lookup_pid(
     pid: int, subject: User = Depends(registered_user), flow: OfferWorkflow = Depends()
-):
+) -> schema.StudentIdentity | None:
     """Resolve the exact PID for the coordinator to verify before choosing the student."""
     flow.enforce(subject, "hiring.admin")
     person = flow.db.scalar(select(UserEntity).where(UserEntity.pid == pid))
     return (
-        dict(id=person.id, name=person.full_name(), email=person.email)
+        schema.StudentIdentity(
+            id=person.id, name=person.full_name(), email=person.email
+        )
         if person
         else None
     )
@@ -149,7 +156,7 @@ def active_placements(
     user_id: int,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> list[schema.StaffPlacement]:
     """Include manual and application-backed placements in staffing decisions."""
     flow.enforce(subject, "hiring.admin")
     flow.cycle(term_id)
@@ -174,7 +181,7 @@ def settings(
     body: CycleSettings,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> CycleSettings:
     """Set the default for future publications in this enabled term."""
     flow.enforce(subject, "hiring.admin")
     cycle = flow.cycle(term_id)
@@ -189,7 +196,8 @@ def edit(
     body: EditDraft,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> schema.CommandResult:
+    """Update the hiring level on the current version of an unissued coordinator draft."""
     return flow.edit_draft(subject, row_id, body)
 
 
@@ -199,7 +207,8 @@ def act(
     body: Action,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> schema.CommandResult:
+    """Apply a coordinator or HR action to the appointment version the caller reviewed."""
     return flow.act(subject, row_id, body)
 
 
@@ -209,7 +218,8 @@ def decide(
     body: Decision,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> schema.DecisionResult:
+    """Record the signed-in student’s final response and the terms of their issued offer."""
     return flow.decision(subject, offer_id, body)
 
 
@@ -219,11 +229,18 @@ def onboarding(
     body: Onboarding,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> schema.CommandResult:
+    """Save the submitted payroll fields for an accepted paid appointment."""
     return flow.onboarding(subject, row_id, body)
 
 
-def bulk_updates(term_id, items, subject, flow, invite=False):
+def bulk_updates(
+    term_id: str,
+    items: Sequence[PayrollEdit | Invitation],
+    subject: User,
+    flow: OfferWorkflow,
+    invite: bool = False,
+) -> list[schema.CommandResult | schema.AppointmentError]:
     """Each successful entry commits independently and replays with its own command key."""
     flow.enforce(subject, "hiring.onboarding")
     flow.cycle(term_id)
@@ -239,7 +256,7 @@ def bulk_updates(term_id, items, subject, flow, invite=False):
             )
         )
     )
-    results = []
+    results: list[schema.CommandResult | schema.AppointmentError] = []
     for item in items:
         try:
             require(item.id in allowed, "Appointment not found in this term.", 404)
@@ -253,7 +270,11 @@ def bulk_updates(term_id, items, subject, flow, invite=False):
             results.append(result)
         except HTTPException as exc:
             flow.db.rollback()
-            results.append(dict(id=item.id, error=exc.detail, code=exc.status_code))
+            results.append(
+                schema.AppointmentError(
+                    id=item.id, error=exc.detail, code=exc.status_code
+                )
+            )
     return results
 
 
@@ -262,8 +283,9 @@ def i9_date_defaults(
     term_id: str,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
-    return flow.i9_date_defaults(subject, term_id)
+) -> I9DateDefaults:
+    """Return the most recent first paid workday and explicit Section 2 deadline entered for this term."""
+    return I9DateDefaults.model_validate(flow.i9_date_defaults(subject, term_id))
 
 
 @api.post("/hr/{term_id}/payroll-edits")
@@ -272,7 +294,8 @@ def bulk_payroll(
     body: list[PayrollEdit],
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> list[schema.CommandResult | schema.AppointmentError]:
+    """Save HR payroll edits and report success or failure for each selected appointment."""
     return bulk_updates(term_id, body, subject, flow)
 
 
@@ -282,7 +305,8 @@ def bulk_invitations(
     body: list[Invitation],
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> list[schema.CommandResult | schema.AppointmentError]:
+    """Initiate I-9 processing for selected paid hires and return an outcome for each request."""
     return bulk_updates(term_id, body, subject, flow, invite=True)
 
 
@@ -291,7 +315,7 @@ def history(
     row_id: int,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> schema.AssignmentHistory:
     """The instructor projection contains only milestones for this released course assignment."""
     hr = flow.permissions.check(subject, "hiring.onboarding", "*")
     lead = flow.permissions.check(subject, "hiring.admin", "*")
@@ -306,7 +330,8 @@ def history(
         )
     )
     require(staff or instructor, "This assignment history is restricted.", 403)
-    require(row is not None, "Record not found.", 404)
+    if row is None:
+        raise HTTPException(404, "Record not found.")
     flow.cycle(row.term_id)
     events = flow.db.scalars(
         select(Event)
@@ -314,7 +339,7 @@ def history(
         .options(joinedload(Event.actor))
         .order_by(Event.recorded_at, Event.id)
     )
-    history = []
+    history: list[schema.HistoryEvent] = []
     for event in events:
         details = dict(event.details)
         if instructor:
@@ -332,16 +357,18 @@ def history(
                 if details.get(key) is not None
             }
             if event.action == "Change Hiring Level":
-                details["previous_level"] = event.details.get("before_terms", {}).get(
-                    "level"
-                )
-                details["new_level"] = event.details.get("updated_terms", {}).get(
-                    "level"
-                )
+                for source, field in (
+                    ("before_terms", "previous_level"),
+                    ("updated_terms", "new_level"),
+                ):
+                    snapshot = event.details.get(source)
+                    details[field] = (
+                        snapshot.get("level") if isinstance(snapshot, dict) else None
+                    )
         elif not hr:
             details.pop("notes", None)
         history.append(
-            dict(
+            schema.HistoryEvent(
                 id=event.id,
                 action=event.action,
                 actor=event.actor.full_name() if event.actor else "System",
@@ -352,36 +379,38 @@ def history(
                 details=details,
             )
         )
-    versions = [
-        dict(
-            id=o.id,
-            version=o.version,
-            issued_at=o.issued_at,
-            issued_by=o.issued_by,
-            initial_deadline=o.initial_deadline,
-            deadline=o.deadline,
-            terms=o.terms,
-            decision_terms=(o.decision_terms or o.terms) if o.decision else None,
-            decision=o.decision,
-            decided_at=o.decided_at,
+
+    def visible_terms(
+        terms: schema.OfferTerms,
+    ) -> schema.OfferTerms | schema.InstructorHistoryTerms:
+        if not instructor:
+            return terms
+        return schema.InstructorHistoryTerms(
+            course=terms["course"],
+            level=terms["level"],
+            credit=terms["credit"],
+            compensation=terms["compensation"],
+            load=terms["load"],
         )
-        for o in row.offers
-    ]
-    if instructor:
-        for version in versions:
-            version.pop("issued_by")
-            for key in ("terms", "decision_terms"):
-                if version[key]:
-                    version[key] = {
-                        field: version[key].get(field)
-                        for field in (
-                            "course",
-                            "level",
-                            "credit",
-                            "compensation",
-                            "load",
-                        )
-                    }
+
+    versions: list[schema.OfferVersion] = []
+    for offer in row.offers:
+        version = schema.OfferVersion(
+            id=offer.id,
+            version=offer.version,
+            issued_at=offer.issued_at,
+            initial_deadline=offer.initial_deadline,
+            deadline=offer.deadline,
+            terms=visible_terms(offer.terms),
+            decision_terms=visible_terms(offer.decision_terms or offer.terms)
+            if offer.decision
+            else None,
+            decision=offer.decision,
+            decided_at=offer.decided_at,
+        )
+        if not instructor:
+            version["issued_by"] = offer.issued_by
+        versions.append(version)
     at = records.now()
     fact = records.term_i9(flow.db, row)
     terms = records.terms(row)
@@ -393,7 +422,7 @@ def history(
             stage = fact.stage
         elif status != records.Status.COMPLETED:
             stage = records.NEEDS_REVIEW
-    return dict(
+    return schema.AssignmentHistory(
         events=history,
         versions=versions,
         student=summary["student"],
@@ -412,13 +441,16 @@ def changes(
     status: str = "Open,Acknowledged",
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> schema.PayrollQueue:
+    """List payroll instructions in the requested term and case statuses for an authorized reviewer."""
     hr = flow.permissions.check(subject, "hiring.onboarding", "*")
     lead = flow.permissions.check(subject, "hiring.admin", "*")
     require(hr or lead, "Hiring or paid-onboarding access is required.", 403)
     allowed = {s.strip().lower() for s in status.split(",")}
     items = flow.payroll.list(term_id, records.now())
-    return dict(
+    if subject.id is None:
+        raise HTTPException(401, "A registered user is required.")
+    return schema.PayrollQueue(
         hr=hr,
         lead=lead,
         actor_id=subject.id,
@@ -432,7 +464,8 @@ def change_action(
     body: CaseAction,
     subject: User = Depends(registered_user),
     flow: OfferWorkflow = Depends(),
-):
+) -> schema.CommandResult:
+    """Record HR ownership, follow-up or resolution for the current revision of a payroll case."""
     flow.enforce(subject, "hiring.onboarding")
     mutation = Mutation(flow.db, subject, f"case/{case_id}", body)
     if mutation.result:
@@ -445,26 +478,30 @@ def change_action(
     return flow.payroll.act(subject, case, body, mutation, row)
 
 
-def list_rows(flow, query, audience, status, search):
-    at = records.now()
-    rows = []
+def list_rows[T: (schema.RosterAssignment, schema.StaffPlacement)](
+    rows: list[T],
+    status: str,
+    search: str,
+    fields: Callable[[T], Sequence[str]],
+) -> list[T]:
     status = records.status_label(status)
-    query = query.options(
-        selectinload(Assignment.offers), joinedload(Assignment.user)
-    ).order_by(Assignment.id)
-    for item in records.views(flow.db, flow.db.scalars(query), audience, at):
-        if status and item["status"] != status:
-            continue
-        if audience == "instructor":
-            fields = [item[k] for k in ("student", "onyen", "email", "level")]
-        else:
-            fields = [item["terms"][k] for k in ("student", "course", "level")]
-        if search.strip().casefold() in " ".join(fields).casefold():
-            rows.append(item)
-    return rows
+    needle = search.strip().casefold()
+    return [
+        item
+        for item in rows
+        if (not status or item["status"] == status)
+        and needle in " ".join(fields(item)).casefold()
+    ]
 
 
-def roster_rows(flow, service, subject, site, status, search):
+def roster_rows(
+    flow: OfferWorkflow,
+    service: HiringService,
+    subject: User,
+    site: CourseSiteEntity,
+    status: str,
+    search: str,
+) -> list[schema.RosterAssignment]:
     can_read_history = service._is_instructor(subject, site) or flow.permissions.check(
         subject, "hiring.admin", "*"
     )
@@ -475,7 +512,15 @@ def roster_rows(flow, service, subject, site, status, search):
     query = select(Assignment).where(
         Assignment.course_site_id == site.id, Assignment.offer_version > 0
     )
-    rows = list_rows(flow, query, "instructor", status, search)
+    query = query.options(
+        selectinload(Assignment.offers), joinedload(Assignment.user)
+    ).order_by(Assignment.id)
+    rows = list_rows(
+        records.views(flow.db, flow.db.scalars(query), "instructor", records.now()),
+        status,
+        search,
+        lambda row: (row["student"], row["onyen"], row["email"], row["level"]),
+    )
     for row in rows:
         row["history_available"] = can_read_history
         if not can_read_history:
@@ -483,34 +528,59 @@ def roster_rows(flow, service, subject, site, status, search):
     return records.course_assignments(rows)
 
 
-def staff_rows(flow, subject, term, status, search):
+def staff_rows(
+    flow: OfferWorkflow, subject: User, term: str, status: str, search: str
+) -> list[schema.StaffPlacement]:
     hr = flow.permissions.check(subject, "hiring.onboarding", "*")
     if not hr:
         flow.enforce(subject, "hiring.summary")
     query = select(Assignment).where(
         Assignment.term_id == term, Assignment.status.in_(records.HIRED)
     )
-    return list_rows(flow, query, "hr" if hr else "summary", status, search)
+    query = query.options(
+        selectinload(Assignment.offers), joinedload(Assignment.user)
+    ).order_by(Assignment.id)
+    return list_rows(
+        records.views(
+            flow.db, flow.db.scalars(query), "hr" if hr else "summary", records.now()
+        ),
+        status,
+        search,
+        lambda row: (
+            row["terms"]["student"],
+            row["terms"]["course"],
+            row["terms"]["level"],
+        ),
+    )
 
 
-def page(rows, params):
+def page[T](rows: list[T], params: PaginationParams) -> schema.Page[T]:
     require(params.page >= 0 and 0 < params.page_size, "Invalid pagination.", 422)
     start = params.page * params.page_size
-    return dict(
+    return schema.Page(
         items=rows[start : start + params.page_size], length=len(rows), params=params
     )
 
 
-def csv_download(fields, rows):
-    from .hiring import _escape_spreadsheet_formula
+def escape_spreadsheet_formula(value: str) -> str:
+    """Keep user-controlled CSV cells from being evaluated as formulas."""
+    return (
+        f"'{value}"
+        if value.startswith(("=", "+", "-", "@", "\t", "\r", "\n"))
+        else value
+    )
 
+
+def csv_download(
+    fields: Sequence[str], rows: Iterable[Mapping[str, object]]
+) -> Response:
     output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
     for row in rows:
         writer.writerow(
             {
-                k: _escape_spreadsheet_formula(str(row[k]))
+                k: escape_spreadsheet_formula(str(row[k]))
                 if row.get(k) is not None
                 else ""
                 for k in fields

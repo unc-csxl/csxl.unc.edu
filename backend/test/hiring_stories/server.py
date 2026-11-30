@@ -1,8 +1,9 @@
 """Isolated E2E entry point. Clock control exists only in the test process."""
 
 import os
-from datetime import datetime
+from datetime import datetime, tzinfo
 from pathlib import Path
+from starlette.routing import Mount
 from backend.main import app
 from backend.api.static_files import StaticFileMiddleware
 from backend.services.academics import offer_records
@@ -14,7 +15,7 @@ offer_records.now = lambda: datetime.fromisoformat(clock.read_text())
 
 class ApplicationClock(datetime):
     @classmethod
-    def now(cls, tz=None):
+    def now(cls, tz: tzinfo | None = None) -> datetime:
         instant = offer_records.now()
         return (
             instant.astimezone(tz)
@@ -26,8 +27,10 @@ class ApplicationClock(datetime):
 application.datetime = ApplicationClock
 for route in app.routes:
     if (
-        getattr(route, "path", None) == ""
-        and hasattr(route, "app")
+        isinstance(route, Mount)
+        and route.path == ""
         and isinstance(route.app, StaticFileMiddleware)
     ):
-        route.app = StaticFileMiddleware(directory=os.environ["HIRING_STORY_BUILD"])
+        route.app = StaticFileMiddleware(
+            directory=Path(os.environ["HIRING_STORY_BUILD"])
+        )

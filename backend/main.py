@@ -123,38 +123,46 @@ app.mount("/", static_files.StaticFileMiddleware(directory=Path("./static")))
 
 # Add application-wide exception handling middleware for commonly encountered API Exceptions
 @app.exception_handler(UserPermissionException)
-def user_permission_exception_handler(request: Request, e: UserPermissionException):
+def user_permission_exception_handler(
+    request: Request, e: UserPermissionException
+) -> JSONResponse:
     return JSONResponse(
         status_code=403, content={"message": str(e)}, headers=PERMISSION_DENIED_HEADERS
     )
 
 
 @app.exception_handler(CoursePermissionException)
-def course_permission_exception_handler(request: Request, e: UserPermissionException):
+def course_permission_exception_handler(
+    request: Request, e: CoursePermissionException
+) -> JSONResponse:
     return JSONResponse(status_code=403, content={"message": str(e)})
 
 
 @app.exception_handler(ResourceNotFoundException)
 def resource_not_found_exception_handler(
     request: Request, e: ResourceNotFoundException
-):
+) -> JSONResponse:
     return JSONResponse(status_code=404, content={"message": str(e)})
 
 
 @app.exception_handler(ReservationException)
-def reservation_exception_handler(request: Request, e: ReservationException):
+def reservation_exception_handler(
+    request: Request, e: ReservationException
+) -> JSONResponse:
     return JSONResponse(status_code=403, content={"message": str(e)})
 
 
 @app.exception_handler(CourseDataScrapingException)
-def course_data_scraping_exception(request: Request, e: CourseDataScrapingException):
+def course_data_scraping_exception(
+    request: Request, e: CourseDataScrapingException
+) -> JSONResponse:
     return JSONResponse(status_code=500, content={"message": str(e)})
 
 
 @app.exception_handler(RecurringOfficeHourEventException)
 def recurring_office_hour_event_exception(
     request: Request, e: RecurringOfficeHourEventException
-):
+) -> JSONResponse:
     return JSONResponse(status_code=500, content={"message": str(e)})
 
 

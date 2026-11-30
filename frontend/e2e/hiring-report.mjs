@@ -138,6 +138,10 @@ export async function print(
 }
 
 export class Report {
+  /**
+   * @param {string} slug
+   * @param {string} title
+   */
   constructor(slug, title) {
     this.slug = slug;
     this.title = title;
@@ -174,6 +178,15 @@ export class Report {
       );
     };
   }
+  /**
+   * Record the visible action and its actor for a story or user guide.
+   * @param {import('playwright').Page} page
+   * @param {string} actor
+   * @param {string} heading
+   * @param {string} narrative
+   * @param {import('playwright').Locator} focus
+   * @returns {Promise<void>}
+   */
   async capture(page, actor, heading, narrative, focus) {
     await focus.waitFor({ state: 'visible' });
     const url = page.url();

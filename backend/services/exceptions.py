@@ -21,33 +21,33 @@ class UserIdentityConflictException(Exception):
 class UserPermissionException(Exception):
     """UserPermissionException is raised when a user attempts to perform an action they are not authorized to perform."""
 
-    def __init__(self, action: str, resource: str):
+    def __init__(self, action: str, resource: str) -> None:
         super().__init__(f"Not authorized to perform `{action}` on `{resource}`")
 
 
 class CoursePermissionException(Exception):
     """CoursePermissionException is raised when a user attempts to perform an action they are not authorized to perform."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str) -> None:
         super().__init__(f"{reason}")
 
 
 class EventRegistrationException(Exception):
     """EventRegistrationException is raised when a user attempts to register and cannot (i.e., when the event is full)."""
 
-    def __init__(self, event_id: int):
+    def __init__(self, event_id: int) -> None:
         super().__init__(f"Unable to register user for the event with id: {event_id}")
 
 
 class CourseDataScrapingException(Exception):
     """CourseDataScrapingException is raised when an unexpected error occurs when scraping UNC course data."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str) -> None:
         super().__init__(f"{reason}")
 
 
 class RecurringOfficeHourEventException(Exception):
     """RecurringOfficeHourEventException is raised when an unexpected error occurs when managing recurring offiec hours events."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str) -> None:
         super().__init__(f"{reason}")

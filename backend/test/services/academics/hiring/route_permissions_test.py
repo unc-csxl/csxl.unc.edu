@@ -1,5 +1,9 @@
 """Exercise the hiring HTTP boundary with real grants and synthetic identities."""
 
+from collections.abc import Iterator
+from typing import Protocol
+
+import httpx
 import csv
 import re
 from contextlib import closing
@@ -8,14 +12,17 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from fastapi.routing import APIRoute
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.api import authentication
+from backend.api.academics import hiring_offers
 from backend.database import db_session
 from backend.entities import (
     HiringAssignmentEntity,
     HiringCycleEntity,
+    IssuedOfferEntity,
     PermissionEntity,
     RoleEntity,
     UserEntity,
@@ -28,8 +35,16 @@ from backend.test.hiring_stories.seed import actors, terms
 DEADLINE = "2026-12-15T05:00:00Z"
 
 
+class RequestAs(Protocol):
+    def __call__(
+        self, actor: str | None, method: str, path: str, *, json: object = None
+    ) -> httpx.Response: ...
+
+
 @pytest.fixture
-def request_as(session, monkeypatch):
+def request_as(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[RequestAs]:
     terms(session)
     session.add(
         HiringCycleEntity(
@@ -50,7 +65,7 @@ def request_as(session, monkeypatch):
     }
     engine = session.get_bind()
 
-    def database():
+    def database() -> Iterator[Session]:
         with Session(engine) as db:
             yield db
 
@@ -58,14 +73,44 @@ def request_as(session, monkeypatch):
     # Exercise the production router without starting the background expiry worker.
     with closing(TestClient(app)) as client:
 
-        def request(actor, method, path, **kwargs):
+        def request(
+            actor: str | None, method: str, path: str, *, json: object = None
+        ) -> httpx.Response:
             headers = {"Authorization": f"Bearer {tokens[actor]}"} if actor else {}
-            return client.request(method, f"/api/{path}", headers=headers, **kwargs)
+            return client.request(method, f"/api/{path}", headers=headers, json=json)
 
         yield request
 
 
-def test_all_hiring_routes_authenticate_before_serving_private_data(request_as):
+def test_offer_routes_declare_their_json_response_shapes() -> None:
+    paths = app.openapi()["paths"]
+    for route in hiring_offers.api.routes:
+        assert isinstance(route, APIRoute)
+        for method in route.methods:
+            responses = paths[route.path][method.lower()]["responses"]
+            for status, response in responses.items():
+                body = response.get("content", {}).get("application/json")
+                if status.startswith("2") and body is not None:
+                    schema = body["schema"]
+                    item = (
+                        schema.get("items", {})
+                        if schema.get("type") == "array"
+                        else schema
+                    )
+                    assert item.keys() & {
+                        "$ref",
+                        "type",
+                        "anyOf",
+                        "oneOf",
+                        "allOf",
+                        "const",
+                        "enum",
+                    }, (method, route.path, schema)
+
+
+def test_all_hiring_routes_authenticate_before_serving_private_data(
+    request_as: RequestAs,
+) -> None:
     # Include future methods on these routers; eligible sections is a public catalog.
     for path, methods in app.openapi()["paths"].items():
         if not path.startswith(
@@ -79,12 +124,14 @@ def test_all_hiring_routes_authenticate_before_serving_private_data(request_as):
             assert response.status_code == expected, (method, path, response.text)
 
 
-def test_staff_reads_exports_and_course_grants(request_as, session):
+def test_staff_reads_exports_and_course_grants(
+    request_as: RequestAs, session: Session
+) -> None:
     # Course grants can come from roles as well as directly from the user.
     session.add(
         RoleEntity(
             name="211 roster readers",
-            users=[session.get(UserEntity, 8)],
+            users=[session.get_one(UserEntity, 8)],
             permissions=[
                 PermissionEntity(
                     action="hiring.get_assignments", resource="course_site/1"
@@ -158,7 +205,9 @@ def test_staff_reads_exports_and_course_grants(request_as, session):
     assert request_as("Blair", "GET", "hiring/1").json()["can_rank"]
 
 
-def test_application_edits_use_persisted_owner_and_scoped_grants(request_as, session):
+def test_application_edits_use_persisted_owner_and_scoped_grants(
+    request_as: RequestAs, session: Session
+) -> None:
     path = "applications/ta"
     application = request_as("Reese", "GET", path + "/user/27S").json()
     resource = f"applications/{application['id']}"
@@ -186,7 +235,9 @@ def test_application_edits_use_persisted_owner_and_scoped_grants(request_as, ses
     assert request_as("Reese", "PUT", path, json=application).status_code == 200
 
 
-def test_hiring_writes_require_the_grant_for_that_operation(request_as, session):
+def test_hiring_writes_require_the_grant_for_that_operation(
+    request_as: RequestAs, session: Session
+) -> None:
     command = {"command_key": str(uuid4()), "revision": 1}
     level = request_as("Cece", "GET", "hiring/level").json()[0]
     preferences = request_as("Cole", "GET", "hiring/1").json()
@@ -275,8 +326,10 @@ def test_hiring_writes_require_the_grant_for_that_operation(request_as, session)
         )
 
 
-def test_offer_ownership_staff_writes_and_payroll_visibility(request_as, session):
-    def create_draft(actor, student):
+def test_offer_ownership_staff_writes_and_payroll_visibility(
+    request_as: RequestAs, session: Session
+) -> None:
+    def create_draft(actor: str, student: int) -> httpx.Response:
         return request_as(
             actor,
             "POST",
@@ -358,10 +411,17 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(request_as, session
             actor, "PUT", decision, json={**command, "decision": "Accept"}
         )
         assert response.status_code == 404 and response.json() == missing.json()
+    # A receipt must preserve the original terms, including fields from a prior version.
+    issued = session.get_one(IssuedOfferEntity, offer["offer_id"])
+    issued.terms = {**issued.terms, "hours": 10}
+    session.commit()
     accepted = request_as(
         "Maya", "PUT", decision, json={**command, "decision": "Accept"}
     )
     assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["terms"]["hours"] == 10
+    receipt = request_as("Maya", "GET", "hiring/offers/mine").json()[0]["receipts"][0]
+    assert receipt["terms"] == accepted.json()["terms"]
     for path in ("hiring/summary/27S", "hiring/summary/27S?scope=paid"):
         summary = request_as("Reese", "GET", path).json()["items"][0]
         assert not summary["actions"] and not summary["receipts"]
@@ -405,6 +465,18 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(request_as, session
         history = request_as(actor, "GET", assignment + "/history")
         assert history.status_code == 200
         assert ("Private payroll memo" in history.text) == (actor == "Tatyana")
+        version = history.json()["versions"][0]
+        if actor in {"Ina", "Cole"}:
+            assert "issued_by" not in version
+            assert set(version["decision_terms"]) == {
+                "course",
+                "level",
+                "credit",
+                "compensation",
+                "load",
+            }
+        else:
+            assert version["decision_terms"] == receipt["terms"]
     for actor, path in [
         ("Ina", "hiring/assignments/1"),
         ("Cole", assignment + "/history"),
@@ -447,19 +519,21 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(request_as, session
     }
 
 
-def test_legacy_instructor_export_matches_released_roster(request_as, session):
+def test_legacy_instructor_export_matches_released_roster(
+    request_as: RequestAs, session: Session
+) -> None:
     response = request_as("Ina", "GET", "hiring/assignments/20")
     assert response.status_code == 200
     row = response.json()["items"][0]
     assert row["i9"] and set(row).isdisjoint({"notes", "epar", "position_number"})
 
-    def exported():
+    def exported() -> list[dict[str, str]]:
         response = request_as("Ina", "GET", "hiring/assignments/20/csv")
         assert response.status_code == 200
         return list(csv.DictReader(response.text.splitlines()))
 
     assert [entry["first_name"] for entry in exported()] == ["Maya"]
-    session.get(
+    session.get_one(
         HiringAssignmentEntity, row["id"]
     ).status = HiringAssignmentStatus.COMMIT
     session.commit()

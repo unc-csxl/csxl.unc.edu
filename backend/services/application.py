@@ -46,7 +46,7 @@ class ApplicationService:
         self,
         session: Session = Depends(db_session),
         permission_svc: PermissionService = Depends(),
-    ):
+    ) -> None:
         """Initializes a new ApplicationService.
 
         Args:

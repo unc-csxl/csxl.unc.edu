@@ -3,6 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile, rename } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
+/** @import { Browser, Locator, Page } from 'playwright' */
+/** @typedef {'student' | 'instructor' | 'coordinator' | 'hr'} Persona */
+
 const origin = process.env.HIRING_STORY_ORIGIN;
 assert.ok(
   origin && new URL(origin).hostname === '127.0.0.1',
@@ -95,6 +98,7 @@ export async function launch() {
   if (output) await mkdir(output, { recursive: true });
   return chromium.launch({ headless: true });
 }
+/** @type {Partial<Record<keyof typeof people, Persona>>} */
 const staffPersonas = {
   Cece: 'coordinator',
   Montek: 'coordinator',
@@ -103,13 +107,24 @@ const staffPersonas = {
   Tatyana: 'hr',
   Ashleigh: 'hr'
 };
+/** @type {WeakMap<Page, Persona>} */
 const pagePersonas = new WeakMap();
+/** @param {Page} page */
 export function screenPersona(page) {
   const persona = pagePersonas.get(page);
   assert.ok(persona, 'Capture the screen of a signed-in story actor');
   return persona;
 }
 
+/**
+ * Sign the named fixture user into a fresh browser context.
+ * @param {Browser} browser
+ * @param {keyof typeof people} name
+ * @param {string} path
+ * @param {{manual?: boolean, at?: string, persona?: Persona,
+ *   beforeSignIn?: (page: Page, link: Locator) => Promise<void>}} [options]
+ * @returns {Promise<Page>}
+ */
 export async function actor(
   browser,
   name,

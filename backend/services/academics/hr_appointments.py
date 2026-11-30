@@ -2,7 +2,8 @@
 
 import json
 
-from sqlalchemy import String, case, cast, false, func, or_, select
+from fastapi import HTTPException
+from sqlalchemy import Select, String, case, cast, false, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import contains_eager
 
@@ -12,10 +13,20 @@ from backend.entities import (
     TermI9Entity as I9,
     UserEntity as User,
 )
+from backend.models.user import User as Actor
+from backend.models.academics.hiring import offer_responses as schema
+from .offer_workflow import OfferWorkflow
 from . import offer_records as records
 
 
-def appointment_page(flow, actor, term, filters, page=None, size=None):
+def appointment_page(
+    flow: OfferWorkflow,
+    actor: Actor,
+    term: str,
+    filters: schema.AppointmentQuery,
+    page: int | None = None,
+    size: int | None = None,
+) -> schema.AppointmentPage:
     hr = flow.permissions.check(actor, "hiring.onboarding", "*")
     if not hr:
         flow.enforce(actor, "hiring.summary")
@@ -83,9 +94,14 @@ def appointment_page(flow, actor, term, filters, page=None, size=None):
             ),
         )
 
-    def count(statement):
-        return flow.db.scalar(
-            statement.with_only_columns(func.count(Job.id), maintain_column_froms=True)
+    def count(statement: Select[tuple[Job, Offer]]) -> int:
+        return (
+            flow.db.scalar(
+                statement.with_only_columns(
+                    func.count(Job.id), maintain_column_froms=True
+                )
+            )
+            or 0
         )
 
     total = count(base)
@@ -109,9 +125,8 @@ def appointment_page(flow, actor, term, filters, page=None, size=None):
         Job.id,
     )
     if page is not None:
-        records.require(
-            page >= 0 and 0 < size <= 100, "Choose a page size from 1 to 100.", 422
-        )
+        if size is None or page < 0 or not 0 < size <= 100:
+            raise HTTPException(422, "Choose a page size from 1 to 100.")
         query = query.limit(size).offset(page * size)
     pairs = flow.db.execute(query).all()
     jobs = [job for job, _ in pairs]
@@ -137,16 +152,18 @@ def appointment_page(flow, actor, term, filters, page=None, size=None):
         counts = {(user, record): n for user, record, n in flow.db.execute(peers)}
         for job, item in zip(jobs, items):
             item["covered_count"] = counts.get((job.user_id, job.i9_record_id), 0)
-    return dict(
+    return schema.AppointmentPage(
         items=items,
         length=length,
         total=total,
         can_manage_hr=hr,
-        params=dict(page=page, page_size=size),
+        params=schema.AppointmentPageParams(page=page, page_size=size),
     )
 
 
-def filter_options(flow, actor, term):
+def filter_options(
+    flow: OfferWorkflow, actor: Actor, term: str
+) -> schema.AppointmentFilterOptions:
     if not flow.permissions.check(actor, "hiring.onboarding", "*"):
         flow.enforce(actor, "hiring.summary")
     flow.cycle(term)
@@ -161,17 +178,20 @@ def filter_options(flow, actor, term):
         .where(Job.term_id == term, Job.status.in_(records.HIRED))
         .distinct()
     )
-    courses, instructors = set(), {}
+    courses: set[str] = set()
+    instructors: dict[str, str] = {}
     for course, contacts in result:
         courses.update(course.split(" / "))
         instructors.update(
             {i["email"]: i["name"] for i in json.loads(contacts or "[]")}
         )
 
-    def options(values):
+    def options(values: dict[str, str]) -> list[schema.FilterOption]:
         return [
-            dict(value=str(key), name=name)
+            schema.FilterOption(value=key, name=name)
             for key, name in sorted(values.items(), key=lambda v: (v[1], v[0]))
         ]
 
-    return dict(courses=sorted(courses), instructors=options(instructors))
+    return schema.AppointmentFilterOptions(
+        courses=sorted(courses), instructors=options(instructors)
+    )

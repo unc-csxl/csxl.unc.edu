@@ -6,6 +6,7 @@ from sqlalchemy import Enum as SQLAlchemyEnum
 from typing import Self
 from ...entity_base import EntityBase
 from ....models.academics.hiring.hiring_level import (
+    HiringCatalog,
     HiringLevelClassification,
     HiringLevel,
 )
@@ -39,7 +40,9 @@ class HiringLevelEntity(EntityBase):
     # Is active - Determines whether the hiring level is still used
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
-    catalog: Mapped[str] = mapped_column(String, default="all", server_default="all")
+    catalog: Mapped[HiringCatalog] = mapped_column(
+        String, default="all", server_default="all"
+    )
     course_credit: Mapped[bool] = mapped_column(default=False, server_default="false")
 
     # Assignments made with this level

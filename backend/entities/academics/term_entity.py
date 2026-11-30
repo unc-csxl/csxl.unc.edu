@@ -1,12 +1,17 @@
 """Definition of SQLAlchemy table-backed object mapping entity for Terms."""
 
-from typing import Self
+from typing import TYPE_CHECKING, Self
 from sqlalchemy import Integer, String, DateTime
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ..entity_base import EntityBase
 from datetime import datetime
 from ...models.academics.term import Term
 from ...models.academics.term_details import TermDetails
+
+if TYPE_CHECKING:
+    from .hiring.offer_workflow import HiringCycleEntity
+    from .section_entity import SectionEntity
+    from ..office_hours.course_site_entity import CourseSiteEntity
 
 __authors__ = ["Ajay Gandecha"]
 __copyright__ = "Copyright 2023"
@@ -82,7 +87,7 @@ class TermEntity(EntityBase):
         )
 
     @staticmethod
-    def _new_hiring_cycle(term_id):
+    def _new_hiring_cycle(term_id: str) -> "HiringCycleEntity | None":
         from .hiring.offer_workflow import HiringCycleEntity
         from datetime import timezone
 
