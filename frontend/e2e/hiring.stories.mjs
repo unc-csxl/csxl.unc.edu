@@ -2493,6 +2493,8 @@ story(
     await dialog.getByText('2 draft assignments', { exact: true }).waitFor();
     await dialog.getByText('Spring 2027', { exact: true }).waitFor();
     await button(dialog, 'Cancel').click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await lead.getByText(/^Released .*offers? for/).count(), 0);
     await state(lead, blair, 'Draft');
     assert.equal((await api(blairPage, 'offers/mine')).data.length, 0);
     await button(lead, 'Actions').click();

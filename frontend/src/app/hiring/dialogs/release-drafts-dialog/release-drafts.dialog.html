@@ -34,7 +34,9 @@
   }
 </mat-dialog-content>
 <mat-dialog-actions align="end">
-  <button mat-button mat-dialog-close [disabled]="busy()">Cancel</button>
+  <button mat-button [mat-dialog-close]="undefined" [disabled]="busy()">
+    Cancel
+  </button>
   @if (preview()?.count) {
     <button
       mat-flat-button

@@ -76,7 +76,19 @@ export async function clock(instant) {
 }
 export async function resetFixture() {
   const [client, ...args] = JSON.parse(process.env.HIRING_STORY_RESTORE);
-  execFileSync(client, args, { stdio: ['ignore', 'ignore', 'inherit'] });
+  // A finishing HTTP read can deadlock with TRUNCATE. PostgreSQL rolls back
+  // the entire fixture restore, so it is safe to retry that specific error.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      execFileSync(client, ['--set=VERBOSITY=verbose', ...args], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'ignore', 'pipe']
+      });
+      break;
+    } catch (error) {
+      if (attempt >= 3 || !error.stderr?.includes('40P01:')) throw error;
+    }
+  }
   await clock('2026-12-07T15:00:00+00:00');
 }
 export async function rankFirst(ina, applicant, preferred, name) {
