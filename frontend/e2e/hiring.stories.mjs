@@ -2843,13 +2843,8 @@ test('HR can share a filtered appointments page and restore it from browser hist
     await hr.waitForURL(bookmark.href);
     await assertSecondPage(hr);
     await hr.goForward();
+    await hr.waitForURL((url) => url.searchParams.get('page_size') === '50');
     await hr.locator('tbody.placement-row').nth(26).waitFor();
-    await hr.getByRole('combobox', { name: 'Select Term' }).click();
-    await hr.getByRole('option', { name: 'Fall 2026' }).click();
-    await hr.waitForURL((url) => url.search === '?term=26F');
-    await hr.goBack();
-    await hr.locator('tbody.placement-row').nth(26).waitFor();
-    await button(hr, 'Remove Needs review filter').waitFor();
     const reader = await actor(
       browser,
       'Reese',
@@ -2857,6 +2852,14 @@ test('HR can share a filtered appointments page and restore it from browser hist
     );
     await assertSecondPage(reader);
     assert.equal(await button(reader, 'Remove Needs review filter').count(), 0);
+    // Legacy terms require the summary grant. Reese can view both semesters.
+    await reader.getByRole('combobox', { name: 'Select Term' }).click();
+    await reader.getByRole('option', { name: 'Fall 2026' }).click();
+    await reader.waitForURL((url) => url.search === '?term=26F');
+    await reader.getByText('Fall 2026 Onboarding', { exact: true }).waitFor();
+    await reader.goBack();
+    await reader.waitForURL(bookmark.href);
+    await assertSecondPage(reader);
     const outOfRange = new URL(bookmark);
     outOfRange.searchParams.set('page', '99');
     await colleague.goto(outOfRange.href);
