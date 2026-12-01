@@ -24,6 +24,9 @@ from ..models.application import ApplicationUnderReview
 from ..models.public_user import PublicUser
 
 if TYPE_CHECKING:
+    from backend.entities.academics.hiring.application_review_entity import (
+        ApplicationReviewEntity,
+    )
     from backend.entities.academics.term_entity import TermEntity
 
 __authors__ = ["Ben Goulet, Abdulaziz Al-Shayef", "Ajay Gandecha"]
@@ -59,7 +62,7 @@ class ApplicationEntity(EntityBase):
     # Application properties (columns in the database table) specific to UTA Applications
 
     # Academic Hours student plans to take
-    academic_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    academic_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # Extracurriculars student is a part of
     extracurriculars: Mapped[str | None] = mapped_column(String, nullable=True)

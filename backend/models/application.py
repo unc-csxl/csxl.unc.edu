@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, FiniteFloat
 
 from .comp_227 import Comp227
 from .public_user import PublicUser
@@ -27,7 +27,7 @@ class Application(BaseModel):
     user_id: int
     term_id: str
     type: str
-    academic_hours: int | None = None
+    academic_hours: FiniteFloat | None = None
     extracurriculars: str | None = None
     expected_graduation: str | None = None
     program_pursued: str | None = None
@@ -58,7 +58,7 @@ class ApplicationOverview(BaseModel):
     id: int | None = None
     type: str
     applicant_name: str
-    academic_hours: int | None
+    academic_hours: float | None
     extracurriculars: str | None
     expected_graduation: str | None
     program_pursued: str | None
@@ -82,7 +82,7 @@ class ApplicationUnderReview(BaseModel):
     type: str
     applicant: PublicUser
     applicant_name: str
-    academic_hours: int | None
+    academic_hours: float | None
     extracurriculars: str | None
     expected_graduation: str | None
     program_pursued: str | None

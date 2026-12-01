@@ -83,7 +83,7 @@ class ApplicationReviewCsvRow(BaseModel):
     applicant_name: str
     email: str | None
     pid: str | None
-    academic_hours: int | None
+    academic_hours: float | None
     extracurriculars: str | None
     expected_graduation: str | None
     program_pursued: str | None

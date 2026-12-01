@@ -126,6 +126,8 @@ class ApplicationService:
             )
 
         # Update the application
+        if "academic_hours" in application.model_fields_set:
+            application_entity.academic_hours = application.academic_hours
         application_entity.extracurriculars = application.extracurriculars
         application_entity.expected_graduation = application.expected_graduation
         application_entity.program_pursued = application.program_pursued

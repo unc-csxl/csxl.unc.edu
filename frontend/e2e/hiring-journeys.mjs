@@ -40,7 +40,7 @@ export async function applyUTA(
     'Prior Experiences': 'Peer tutoring in systems.',
     'Service Experiences': 'Weekly peer instruction.',
     'Additional Experiences': 'Lab assistant.',
-    'Academic Hours': '12',
+    'Academic Hours': '12.5',
     Extracurriculars: 'CS club.',
     'Other Programs': 'None',
     'What is your overall GPA?': '3.7',

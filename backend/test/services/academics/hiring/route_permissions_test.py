@@ -26,6 +26,7 @@ from backend.entities import (
     RoleEntity,
     UserEntity,
 )
+from backend.entities.academics.section_entity import SectionEntity
 from backend.main import app
 from backend.models.academics.hiring.hiring_assignment import HiringAssignmentStatus
 from backend.services.academics import offer_records
@@ -229,6 +230,48 @@ def test_application_edits_use_persisted_owner_and_scoped_grants(
         and response.json()["user_id"] == application["user_id"]
     )
     assert request_as("Reese", "PUT", path, json=application).status_code == 200
+
+
+def test_fractional_academic_hours_survive_submission_edit_and_review(
+    request_as: RequestAs, session: Session
+) -> None:
+    path = "applications/ta"
+    section = session.scalars(
+        select(SectionEntity).where(
+            SectionEntity.course_site_id == 1, SectionEntity.number == "001"
+        )
+    ).one()
+    draft = {
+        "user_id": 7,
+        "term_id": "27S",
+        "type": "new_uta",
+        "academic_hours": 15.5,
+        "preferred_sections": [section.to_catalog_identity_model().model_dump()],
+    }
+    created = request_as("Maya", "POST", path, json=draft)
+    assert created.status_code == 200
+    assert created.json()["academic_hours"] == 15.5
+
+    edit = created.json()
+    edit["academic_hours"] = 16.25
+    updated = request_as("Maya", "PUT", path, json=edit)
+    assert updated.status_code == 200
+    assert updated.json()["academic_hours"] == 16.25
+    saved = request_as("Maya", "GET", path + "/user/27S")
+    assert saved.json()["academic_hours"] == 16.25
+
+    reviews = request_as("Ina", "GET", "hiring/1").json()["not_processed"]
+    review = next(row for row in reviews if row["application_id"] == edit["id"])
+    assert review["application"]["academic_hours"] == 16.25
+    export = request_as("Ina", "GET", "hiring/1/csv")
+    rows = csv.DictReader(export.text.splitlines())
+    exported = next(row for row in rows if row["applicant_name"] == "Maya Student")
+    assert exported["academic_hours"] == "16.25"
+
+    del edit["academic_hours"]
+    assert request_as("Maya", "PUT", path, json=edit).json()["academic_hours"] == 16.25
+    edit["academic_hours"] = None
+    assert request_as("Maya", "PUT", path, json=edit).json()["academic_hours"] is None
 
 
 def test_hiring_writes_require_the_grant_for_that_operation(
