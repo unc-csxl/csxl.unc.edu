@@ -105,13 +105,13 @@ async function abdApplicant(browser) {
   }))
     await field(title).locator('textarea,input').fill(value);
   for (const section of ['COMP 211-002', 'COMP 426-001', 'COMP 590-001']) {
-    await form.getByPlaceholder('Add Sections...').click();
+    await form
+      .getByRole('combobox', { name: 'Possible Course Matches' })
+      .click();
     await dana.getByRole('option', { name: new RegExp(section) }).click();
   }
   await button(form, 'Submit Application').click();
-  await form
-    .getByText('Your application was successfully submitted.')
-    .waitFor();
+  await form.getByText('Application submitted.', { exact: true }).waitFor();
   await clock('2026-12-07T15:00:00Z');
   const ina = await actor(browser, 'Ina', '/hiring/6/preferences');
   const card = ina.locator('application-card').filter({ hasText: names.Dana });
@@ -145,9 +145,15 @@ export function registerEdgeCases(story) {
         row
       );
       const maya = await actor(browser, 'Maya', termPath);
-      await maya
-        .getByText('You have no issued TA offers for this term.')
-        .waitFor();
+      const offers = maya.waitForResponse((res) =>
+        res.url().includes('/offers/mine?term_id=27S')
+      );
+      await maya.reload();
+      assert.deepEqual(await (await offers).json(), []);
+      assert.equal(
+        await maya.getByRole('heading', { name: 'My TA offers' }).count(),
+        0
+      );
       const summary = maya.waitForResponse((res) =>
         res.url().endsWith('/offers/mine/summary')
       );

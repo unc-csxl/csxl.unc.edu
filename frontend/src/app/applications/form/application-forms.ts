@@ -1,6 +1,4 @@
-import { FormGroup } from '@angular/forms';
-
-// GTA Application Forms
+import { Application } from '../applications.model';
 
 /** Encapsulates the different possible types of form fields. */
 export enum FormFieldType {
@@ -13,7 +11,10 @@ export enum FormFieldType {
 
 /** Represents an application form field. */
 export interface ApplicationFormField {
-  name: string;
+  name: Exclude<
+    keyof Application,
+    'id' | 'type' | 'term_id' | 'user_id' | 'assignments'
+  >;
   title: string;
   description: string;
   fieldType: FormFieldType;
@@ -36,17 +37,17 @@ export const GTA_APPLICATION_FORM: ApplicationFormField[] = [
   {
     name: 'advisor',
     title: 'Graduate Advisor',
-    description: '',
+    description: 'Enter your advisor’s name, or enter “Not assigned yet”.',
     fieldType: FormFieldType.SHORT_TEXT,
     dropdownItems: undefined,
     required: true
   },
   {
-    name: 'preferences',
+    name: 'preferred_sections',
     title: 'Possible Course Matches',
     description: `Please **select ALL courses you have completed at UNC or comparably at another institution**. For PhD students, productive RA matches are given higher precedence over TA matches due to the limited funding available for TAships.
 
-Make your selections in order of preference (first choice being strongest preference, and so on).
+Rank your selections with your first choice at the top. If none apply, choose “No applicable courses”.
 We will make a best effort for a positive match, but cannot guarantee any specific placement.
     `,
     fieldType: FormFieldType.COURSE_PREFERENCE,
@@ -56,7 +57,8 @@ We will make a best effort for a positive match, but cannot guarantee any specif
   {
     name: 'prior_experience',
     title: 'Prior TA/LA Experience?',
-    description: '',
+    description:
+      'If this is your first TA or LA position, enter “No prior experience”.',
     fieldType: FormFieldType.LONG_TEXT,
     dropdownItems: undefined,
     required: true
@@ -65,19 +67,15 @@ We will make a best effort for a positive match, but cannot guarantee any specif
     name: 'intro_video_url',
     title: 'Introductory Video for TAship Eligibility',
     description: `
-Record a video up to 5-minutes long using your laptop or phone's video recording functionality. Please do not go beyond 5-minutes!
+Record a video of up to **5 minutes**. A first take on your phone or laptop is fine.
 
-Upload it as an UNLISTED but *not* private (meaning the public cannot see it, just us) YouTube video. You should spend no more than 10 minutes on recording the video. We promise your first take is good enough and your second take is *definitely* good enough. Be sure your link works in an incognito window.
-
-This should not be overly formal or overproduced. You should take it lightly, be yourself, and have fun. A selfie-mode recording from your phone or laptop is expected.
-
-Please address:
+In your video, answer these questions.
 
 1. Introduce yourself. (Who are you? How long at UNC? Where are you from?)
 2. What prior Teaching Assistant / Tutoring / Teaching experience do you have?
 3. Why are you applying for a Computer Science Teaching Assistant position? What course(s) do you believe you are most appropriate to be matched with and why? 
 
-Please add a link to your *UNLISTED* (NOT PRIVATE!) YouTube video below. Be sure that you can view this link in an Incognito Window or have a friend ensure they were able to view it from their machine. Videos uploaded such that we cannot view them will disqualify your application.
+Set your YouTube video to **Unlisted**. Anyone with the link can watch or share it. Open the link in a private browser window to check that reviewers can watch it. A viewable video is required for eligibility.
     `,
     fieldType: FormFieldType.SHORT_TEXT,
     dropdownItems: undefined,
@@ -90,19 +88,15 @@ export const UTA_APPLICATION_FORM: ApplicationFormField[] = [
     name: 'intro_video_url',
     title: 'Introductory Video',
     description: `
-Record a video up to 2-minutes long using your laptop or phone's video recording functionality. Please do not go beyond 2-minutes!
+Record a video of up to **2 minutes**. A first take on your phone or laptop is fine.
 
-Upload it as an UNLISTED but not private (meaning the public cannot see it, just us) YouTube video. You should spend no more than 10 minutes on recording the video. We promise your first take is good enough and your second take is definitely good enough. Be sure your link works in an incognito window.
-
-This should not be overly formal or overproduced. You should take it lightly, be yourself, and have fun. A selfie-mode recording from your phone or laptop is expected.
-
-Please address:
+In your video, answer these questions.
 
 1. Introduce yourself. (Who are you? How long at UNC? Where are you from?)
 2. Why are you applying for a Computer Science Undergraduate Teaching Assistant position?
 3. What challenge(s) have you faced in your computer science career at UNC? What strategies or advice would you give to other students confronting similar challenges?
 
-Please add a link to your UNLISTED (NOT PRIVATE!) YouTube video below. Be sure that you can view this link in an Incognito Window or have a friend ensure they were able to view it from their machine. Videos uploaded such that we cannot view them will disqualify your application.    `,
+Set your YouTube video to **Unlisted**. Anyone with the link can watch or share it. Open the link in a private browser window to check that reviewers can watch it. A viewable video is required for eligibility.`,
     fieldType: FormFieldType.SHORT_TEXT,
     dropdownItems: undefined,
     required: true
@@ -190,10 +184,10 @@ Please add a link to your UNLISTED (NOT PRIVATE!) YouTube video below. Be sure t
     name: 'other_programs',
     title: 'Other Programs',
     description:
-      'If you are pursiing another major / minor outside of CS, please specify here.',
+      'List any other majors or minors outside of CS. You can leave this blank.',
     fieldType: FormFieldType.SHORT_TEXT,
     dropdownItems: [],
-    required: true
+    required: false
   },
   {
     name: 'gpa',
@@ -213,10 +207,10 @@ Please add a link to your UNLISTED (NOT PRIVATE!) YouTube video below. Be sure t
     required: true
   },
   {
-    name: 'preferences',
+    name: 'preferred_sections',
     title: 'TA Course Preferences',
     description:
-      'Please select, in order of preference (leftmost is #1 choice), which courses you would like to be considered UTAing for.',
+      'Rank the sections you would like to TA with your first choice at the top. If none apply, choose “No applicable courses”.',
     fieldType: FormFieldType.COURSE_PREFERENCE,
     dropdownItems: undefined,
     required: true

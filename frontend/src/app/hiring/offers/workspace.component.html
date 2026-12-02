@@ -1,5 +1,6 @@
 <section
   class="panel"
+  [hidden]="emptyStudentTerm"
   [class.course-pane]="mode === 'admin'"
   [class.student-panel]="mode === 'student'">
   @if (
@@ -370,17 +371,15 @@
             (saved)="saved()" />
         }
       } @empty {
-        <p>
-          {{
-            mode === 'student'
-              ? showUnmatched
-                ? 'We were unable to match your application with a course this term.'
-                : termId
-                  ? 'You have no issued TA offers for this term.'
-                  : 'You have no issued TA offers.'
-              : 'No assignments match this view.'
-          }}
-        </p>
+        @if (!emptyStudentTerm) {
+          <p>
+            {{
+              mode === 'student'
+                ? 'You have no issued TA offers.'
+                : 'No assignments match this view.'
+            }}
+          </p>
+        }
       }
     }
     @if (mode === 'instructor' && length > size) {
@@ -426,3 +425,15 @@
     <p role="alert">{{ err }}</p>
   }
 </section>
+@if (emptyStudentTerm) {
+  @if (err) {
+    <p role="alert">
+      Your offers couldn’t load.
+      <button mat-button type="button" (click)="load()">Retry offers</button>
+    </p>
+  } @else if (loaded && showUnmatched) {
+    <p role="status">
+      We were unable to match your application with a course this term.
+    </p>
+  }
+}

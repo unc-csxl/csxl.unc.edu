@@ -6,6 +6,7 @@ import {
   ViewChild,
   ElementRef,
   OnChanges,
+  SimpleChanges,
   OnDestroy,
   inject
 } from '@angular/core';
@@ -121,7 +122,14 @@ export class WorkspaceComponent implements OnChanges, OnDestroy {
         Math.min(2147483647, Math.max(1, Math.min(...delays)))
       );
   }
-  ngOnChanges() {
+  get emptyStudentTerm(): boolean {
+    return this.mode === 'student' && !!this.termId && this.rows.length === 0;
+  }
+  ngOnChanges(changes: SimpleChanges) {
+    if (this.mode === 'student' && changes['termId']) {
+      this.rows = [];
+      this.loaded = false;
+    }
     this.index = 0;
     this.selected = 0;
     this.draft = false;

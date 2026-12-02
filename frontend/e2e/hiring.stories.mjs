@@ -2930,7 +2930,7 @@ test('Student application save errors preserve answers and explain how to retry'
         const alert = form.getByRole('alert');
         await hours.fill('');
         await submit.click();
-        await alert.getByText('Complete the required fields to save').waitFor();
+        await alert.getByText('Check your answers to save').waitFor();
         assert.match(await alert.innerText(), /Academic Hours/);
         await hours.fill('12.5');
 
@@ -2948,7 +2948,15 @@ test('Student application save errors preserve answers and explain how to retry'
         );
         await submit.click();
         await alert.getByText('HTTP 422').waitFor();
-        assert.match(await alert.innerText(), /Academic Hours.*valid number/s);
+        await alert.getByRole('link', { name: 'Academic Hours' }).click();
+        assert.equal(
+          await hours.evaluate((el) => el === document.activeElement),
+          true
+        );
+        assert.match(
+          await alert.innerText(),
+          /Enter a number for Academic Hours/
+        );
         assert.doesNotMatch(
           await alert.innerText(),
           /invalid-hours-fixture|VPN/
@@ -2973,7 +2981,7 @@ test('Student application save errors preserve answers and explain how to retry'
           contentType: 'text/html',
           body: '<h1>Gateway fixture</h1>'
         },
-        'UNC VPN'
+        'Your save request was blocked'
       ],
       [
         {
@@ -3010,7 +3018,7 @@ test('Student application save errors preserve answers and explain how to retry'
         await alert.innerText(),
         new RegExp('HTTP ' + response.status)
       );
-      if (expected !== 'UNC VPN')
+      if (expected !== 'Your save request was blocked')
         assert.doesNotMatch(await alert.innerText(), /VPN/);
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.equal(await answer.inputValue(), 'An unsaved tutoring schedule.');
@@ -3019,12 +3027,255 @@ test('Student application save errors preserve answers and explain how to retry'
     await save.click();
     await alert.getByText('Connection to CSXL interrupted').waitFor();
     await save.click();
-    await form
-      .getByText('Your application was successfully submitted.')
-      .waitFor();
+    await form.getByText('Changes saved.', { exact: true }).waitFor();
     assert.equal(await alert.count(), 0);
     await page.reload();
     assert.equal(await answer.inputValue(), 'An unsaved tutoring schedule.');
+  } finally {
+    await Promise.all(browser.contexts().map((context) => context.close()));
+  }
+});
+
+test('An application load can be retried without showing an empty form or editing the other application type', async () => {
+  await resetFixture();
+  const page = await applyUTA(browser, 'Maya');
+  try {
+    const day = '2026-12-01T15:00:00Z';
+    await clock(day);
+    await page.clock.setFixedTime(new Date(day));
+    const lookup = '**/api/applications/ta/user/27S';
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      lookup,
+      async (route) => {
+        await pending;
+        await route.fulfill({
+          status: 503,
+          json: { detail: 'Temporary fixture failure' }
+        });
+      },
+      { times: 1 }
+    );
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page
+      .getByText('Loading your application…', { exact: true })
+      .waitFor();
+    assert.equal(await page.locator('app-application-form form').count(), 0);
+    release();
+    await page
+      .getByText('Your application couldn’t load', { exact: true })
+      .waitFor();
+    assert.equal(
+      await page.getByRole('button', { name: 'Submit Application' }).count(),
+      0
+    );
+    await button(page, 'Try again').click();
+    await button(page, 'Save Changes').waitFor();
+    assert.equal(
+      await page
+        .getByRole('spinbutton', { name: 'Academic Hours' })
+        .inputValue(),
+      '12.5'
+    );
+    await page.goto('/apply/27S/gta');
+    const link = page.getByRole('link', { name: 'Open my UTA application' });
+    await link.waitFor();
+    assert.equal(await page.locator('app-application-form form').count(), 0);
+    await link.click();
+    await button(page, 'Save Changes').waitFor();
+    assert.match(page.url(), /\/new_uta$/);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('GTA applicants can rank, decline courses, and correct a video link without blocking historical answers', async () => {
+  await resetFixture();
+  const day = '2026-12-01T15:00:00Z';
+  await clock(day);
+  const page = await actor(browser, 'Dana', '/apply/27S/gta', { at: day });
+  try {
+    const form = page.locator('app-application-form form');
+    await form
+      .getByRole('combobox', { name: 'Which program are you enrolled in?' })
+      .click();
+    await page.getByRole('option', { name: 'PhD', exact: true }).click();
+    const advisor = form.getByRole('textbox', { name: 'Graduate Advisor' });
+    await advisor.fill('Not assigned yet');
+    await form
+      .getByRole('textbox', { name: 'Prior TA/LA Experience?' })
+      .fill('No prior experience');
+    const video = form.getByRole('textbox', {
+      name: 'Introductory Video for TAship Eligibility'
+    });
+    await video.fill('an incomplete URL');
+    await button(form, 'Submit Application').click();
+    const alert = form.getByRole('alert');
+    await alert
+      .getByRole('link', { name: 'Introductory Video for TAship Eligibility' })
+      .click();
+    assert.equal(
+      await video.evaluate((el) => el === document.activeElement),
+      true
+    );
+    assert.match(
+      await video.getAttribute('aria-describedby'),
+      /answer-intro_video_url-error/
+    );
+    await video.fill('https://youtu.be/abcdefghijk');
+    await form.getByRole('checkbox', { name: 'No applicable courses' }).check();
+    assert.equal(await alert.count(), 0);
+    await button(form, 'Submit Application').click();
+    await form.getByText('Application submitted.', { exact: true }).waitFor();
+    const picker = form.getByRole('combobox', {
+      name: 'Possible Course Matches'
+    });
+    await picker.fill('426');
+    const result = page.getByRole('option', { name: /COMP 426-001/ });
+    await result.waitFor();
+    assert.equal(
+      await page.getByRole('option', { name: /COMP 211/ }).count(),
+      0
+    );
+    await result.click();
+    await picker.fill('211-001');
+    await page.getByRole('option', { name: /COMP 211-001/ }).click();
+    await button(form, 'Move up COMP 211-001').click();
+    assert.match(
+      await form
+        .getByRole('list', { name: 'Possible Course Matches' })
+        .getByRole('listitem')
+        .first()
+        .innerText(),
+      /COMP 211-001/
+    );
+    await form.getByText('Unsaved changes', { exact: true }).waitFor();
+    await button(form, 'Save Changes').click();
+    await form.getByText('Changes saved.', { exact: true }).waitFor();
+    await page.reload();
+    await button(form, 'Save Changes').waitFor();
+    await picker.fill('COMP211-001');
+    await page
+      .getByRole('option', { name: 'Matching sections are already ranked' })
+      .waitFor();
+    await page.keyboard.press('Escape');
+    const existing = (await api(page, '/api/applications/ta/user/27S')).data;
+    assert.deepEqual(
+      existing.preferred_sections.map((s) => s.course_number),
+      ['211', '426']
+    );
+    const historical = await api(page, '/api/applications/ta', 'PUT', {
+      ...existing,
+      intro_video_url: 'Legacy video reference'
+    });
+    assert.equal(historical.code, 200);
+    await page.reload();
+    await button(form, 'Save Changes').waitFor();
+    await advisor.fill('A newly assigned advisor');
+    await button(form, 'Save Changes').click();
+    await form.getByText('Changes saved.', { exact: true }).waitFor();
+    assert.equal(
+      (await api(page, '/api/applications/ta/user/27S')).data.intro_video_url,
+      'Legacy video reference'
+    );
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('First-time UTA and GTA applications submit on the first attempt and show only issued offers for their term', async () => {
+  await resetFixture();
+  const lookup = '/api/applications/ta/user/27S',
+    date = '2026-12-01T15:00:00Z';
+  const post = (p) =>
+    p.waitForResponse(
+      (r) =>
+        r.request().method() === 'POST' &&
+        new URL(r.url()).pathname === '/api/applications/ta'
+    );
+  try {
+    let utaCreated;
+    const maya = await applyUTA(browser, 'Maya', {
+      beforeSubmit: async (page, form) => {
+        assert.equal((await api(page, lookup)).data, null);
+        assert.equal(
+          await page.getByRole('heading', { name: 'My TA offers' }).count(),
+          0
+        );
+        await form.getByRole('textbox', { name: 'Other Programs' }).fill('');
+        utaCreated = post(page);
+      }
+    });
+    assert.equal((await utaCreated).status(), 200);
+    await clock(date);
+    await maya.clock.setFixedTime(new Date(date));
+    await maya.reload();
+    await button(maya, 'Save Changes').waitFor();
+    const uta = (await api(maya, lookup)).data;
+    assert.equal(uta.type, 'new_uta');
+    assert.equal(uta.academic_hours, 12.5);
+    assert.equal(uta.preferred_sections.length, 1);
+    const dana = await actor(browser, 'Dana', '/apply/27S/gta', { at: date });
+    assert.equal((await api(dana, lookup)).data, null);
+    const f = dana.locator('app-application-form form');
+    await f
+      .getByRole('combobox', { name: 'Which program are you enrolled in?' })
+      .click();
+    await dana.getByRole('option', { name: 'MS', exact: true }).click();
+    await f
+      .getByRole('textbox', { name: 'Graduate Advisor' })
+      .fill('Not assigned yet');
+    await f
+      .getByRole('textbox', { name: 'Prior TA/LA Experience?' })
+      .fill('No prior experience');
+    await f.getByRole('checkbox', { name: 'No applicable courses' }).check();
+    await f
+      .getByRole('textbox', {
+        name: 'Introductory Video for TAship Eligibility'
+      })
+      .fill('https://youtu.be/abcdefghijk');
+    const gtaCreated = post(dana);
+    await button(f, 'Submit Application').click();
+    assert.equal((await gtaCreated).status(), 200);
+    await f.getByText('Application submitted.', { exact: true }).waitFor();
+    await dana.reload();
+    await button(f, 'Save Changes').waitFor();
+    assert.equal(
+      await f
+        .getByRole('checkbox', { name: 'No applicable courses' })
+        .isChecked(),
+      true
+    );
+    const gta = (await api(dana, lookup)).data;
+    assert.equal(gta.type, 'gta');
+    assert.equal(gta.advisor, 'Not assigned yet');
+    assert.deepEqual(gta.preferred_sections, []);
+    await clock('2026-12-07T15:00:00Z');
+    const lead = await actor(browser, 'Cece', adminPath);
+    await issued(lead, '211', 'Maya', paidUTA);
+    await maya.reload();
+    await maya.getByRole('heading', { name: 'My TA offers' }).waitFor();
+    await maya
+      .locator('hiring-student-offer')
+      .getByText(/COMP 211/)
+      .first()
+      .waitFor();
+    const response = dana.waitForResponse((r) =>
+      r.url().includes('/offers/mine?term_id=27S')
+    );
+    await dana.reload();
+    assert.deepEqual(await (await response).json(), []);
+    assert.equal(
+      await dana.getByRole('heading', { name: 'My TA offers' }).count(),
+      0
+    );
+    await dana.goto(offersPath);
+    await dana
+      .getByText('You have no issued TA offers.', { exact: true })
+      .waitFor();
   } finally {
     await Promise.all(browser.contexts().map((context) => context.close()));
   }

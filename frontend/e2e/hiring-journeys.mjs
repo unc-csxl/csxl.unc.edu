@@ -55,13 +55,11 @@ export async function applyUTA(
     await field(title).getByRole('combobox').click();
     await page.getByRole('option', { name: value, exact: true }).click();
   }
-  await form.getByPlaceholder('Add Sections...').click();
+  await form.getByRole('combobox', { name: 'TA Course Preferences' }).click();
   await page.getByRole('option', { name: /COMP 211-001/ }).click();
   if (beforeSubmit) await beforeSubmit(page, form);
   await button(form, 'Submit Application').click();
-  await form
-    .getByText('Your application was successfully submitted.')
-    .waitFor();
+  await form.getByText('Application submitted.', { exact: true }).waitFor();
   await clock('2026-12-07T15:00:00Z');
   await page.clock.setFixedTime(new Date('2026-12-07T15:00:00Z'));
   return page;

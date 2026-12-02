@@ -190,7 +190,10 @@ export async function actor(
       { times: 1 }
     );
     const signInLink = page.getByRole('link', {
-      name: path === '/welcome' ? /Sign In/i : 'Sign in to view your offers'
+      name:
+        path === '/welcome'
+          ? /Sign In/i
+          : /^Sign in to view your (application and )?offers$/
     });
     await signInLink.waitFor();
     if (beforeSignIn) await beforeSignIn(page, signInLink);

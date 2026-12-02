@@ -11,34 +11,43 @@ import {
   Component,
   DestroyRef,
   ElementRef,
-  WritableSignal,
   afterRenderEffect,
-  computed,
   inject,
   signal,
   viewChild
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { FormGroup } from '@angular/forms';
+import {
+  takeUntilDestroyed,
+  toObservable,
+  toSignal
+} from '@angular/core/rxjs-interop';
+import { ActivatedRoute } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  EMPTY,
+  Subject,
+  Subscription,
+  combineLatest,
+  concat,
+  forkJoin,
+  Observable,
+  of,
+  timer
+} from 'rxjs';
+import { catchError, map, startWith, switchMap } from 'rxjs/operators';
 import { ApplicationFormField } from './application-forms';
 import {
   ApplicationSaveError,
-  applicationSaveError
+  SaveIssue,
+  applicationSaveError,
+  validationIssue
 } from './application-save-error';
-import { ActivatedRoute, Data, ParamMap } from '@angular/router';
-import { ApplicationsService } from '../applications.service';
-import { Application, ApplicationSectionChoice } from '../applications.model';
+import { ApplicationsService, ApplicationForm } from '../applications.service';
+import { Application } from '../applications.model';
 import { profileResolver } from 'src/app/profile/profile.resolver';
 import { Profile } from 'src/app/models.module';
 import { Term } from 'src/app/academics/academics.models';
 import { AcademicsService } from 'src/app/academics/academics.service';
-import { Observable, combineLatest, concat, of, timer } from 'rxjs';
-import {
-  distinctUntilChanged,
-  map,
-  shareReplay,
-  switchMap
-} from 'rxjs/operators';
 
 @Component({
   selector: 'app-application-form',
@@ -47,115 +56,137 @@ import {
 })
 export class ApplicationFormComponent {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly reload = new Subject<void>();
+  private formSubscriptions = new Subscription();
+  private readonly saveAlert = viewChild<ElementRef<HTMLElement>>('saveAlert');
+  readonly term = signal<Term | undefined>(undefined);
+  readonly showApplicationAssignmentCard = toSignal(
+    toObservable(this.term).pipe(
+      switchMap((term) =>
+        term ? this.watchApplicationAssignmentCard(term) : of(false)
+      )
+    ),
+    { initialValue: false }
+  );
+  readonly loadState = signal<'loading' | 'ready' | 'error'>('loading');
+  readonly submissionState = signal<
+    'idle' | 'saving' | 'submitted' | 'saved' | 'dirty'
+  >('idle');
+  readonly saveError = signal<ApplicationSaveError | null>(null);
+  readonly copyState = signal<'idle' | 'copied' | 'manual'>('idle');
+  loadNeedsSignIn = false;
+  signedOut = false;
+  formGroup: ApplicationForm | null = null;
+  fields: ApplicationFormField[] = [];
+  application: Application | null = null;
+  requestedType = '';
+  termId = '';
 
-  /** Route information to be used in the routing module */
   public static Route = {
     path: ':term/:type',
     title: 'Apply',
     component: ApplicationFormComponent,
-    resolve: {
-      profile: profileResolver
-    }
+    resolve: { profile: profileResolver }
   };
 
-  signedOut = false;
-  get signInUrl() {
+  get applicationUrl(): string {
     return (
-      '/auth?continue_to=' +
-      encodeURIComponent(
-        '/apply/' +
-          this.route.snapshot.params['term'] +
-          '/' +
-          this.route.snapshot.params['type']
-      )
+      '/apply/' +
+      encodeURIComponent(this.termId) +
+      '/' +
+      encodeURIComponent(this.application?.type || this.requestedType)
     );
   }
-
-  /** Form */
-  formGroup!: FormGroup;
-  fields!: ApplicationFormField[];
-  selectedSections: WritableSignal<ApplicationSectionChoice[]> = signal([]);
-  submissionState = signal<'idle' | 'saving' | 'saved' | ApplicationSaveError>(
-    'idle'
-  );
-  readonly saveError = computed(() => {
-    const state = this.submissionState();
-    return typeof state === 'object' ? state : null;
-  });
-  private readonly saveAlert = viewChild<ElementRef<HTMLElement>>('saveAlert');
-
-  application!: Application;
-
-  get hasSubmittedApplication() {
+  get signInUrl(): string {
+    return '/auth?continue_to=' + encodeURIComponent(this.applicationUrl);
+  }
+  get hasSubmittedApplication(): boolean {
     return this.application?.id != null;
   }
-
-  term$: Observable<Term>;
-  showApplicationAssignmentCard$: Observable<boolean>;
-  term = toSignal<Term | undefined>(of(undefined));
-  showApplicationAssignmentCard = toSignal(of(false), {
-    initialValue: false
-  });
+  typeLabel(type: string): string {
+    if (type === 'gta') return 'GTA';
+    if (type === 'returning_uta') return 'returning UTA';
+    return type === 'new_uta' ? 'UTA' : 'TA';
+  }
 
   constructor(
     private route: ActivatedRoute,
-    protected applicationsService: ApplicationsService,
-    protected academicsService: AcademicsService
+    private applicationsService: ApplicationsService,
+    academicsService: AcademicsService
   ) {
     afterRenderEffect(() => this.saveAlert()?.nativeElement.focus());
-    const termId$ = this.route.paramMap.pipe(
-      map((params: ParamMap) => params.get('term') ?? ''),
-      distinctUntilChanged()
-    );
-    const type$ = this.route.paramMap.pipe(
-      map((params: ParamMap) => params.get('type') ?? ''),
-      distinctUntilChanged()
-    );
-    const profile$ = this.route.data.pipe(
-      map((data: Data) => (data as { profile: Profile }).profile)
-    );
-
-    combineLatest([termId$, type$, profile$])
+    this.destroyRef.onDestroy(() => this.formSubscriptions.unsubscribe());
+    combineLatest([
+      this.route.paramMap,
+      this.route.data,
+      this.reload.pipe(startWith(undefined))
+    ])
       .pipe(
-        switchMap(([termId, type, profile]: [string, string, Profile]) => {
+        switchMap(([params, data]) => {
+          this.formSubscriptions.unsubscribe();
+          this.formSubscriptions = new Subscription();
+          this.termId = params.get('term') ?? '';
+          this.requestedType = params.get('type') ?? '';
+          const profile = data['profile'] as Profile | undefined;
           this.signedOut = !profile;
-          if (!profile) return of(null);
-          [this.formGroup, this.fields] =
-            this.applicationsService.getForm(type);
-          this.application = this.buildEmptyApplication(profile, termId, type);
-          this.formGroup.reset(this.application);
-          this.selectedSections.set([]);
+          this.formGroup = null;
+          this.application = null;
+          this.term.set(undefined);
+          this.loadState.set('loading');
+          this.loadNeedsSignIn = false;
           this.submissionState.set('idle');
-
-          return this.applicationsService.getApplication(termId).pipe(
-            map((application: Application | null) => ({
-              application:
-                application ?? this.buildEmptyApplication(profile, termId, type)
-            }))
+          this.saveError.set(null);
+          this.copyState.set('idle');
+          if (!profile) return EMPTY;
+          return forkJoin({
+            term: academicsService.getTerm(this.termId),
+            saved: this.applicationsService.getApplication(this.termId).pipe(
+              catchError((error: unknown) => {
+                this.loadNeedsSignIn =
+                  error instanceof HttpErrorResponse && error.status === 401;
+                this.loadState.set('error');
+                // The independent offers panel can still use the term.
+                return of(undefined);
+              })
+            )
+          }).pipe(
+            map((result) => ({ ...result, profile })),
+            catchError((error: unknown) => {
+              this.loadNeedsSignIn =
+                error instanceof HttpErrorResponse && error.status === 401;
+              this.loadState.set('error');
+              return EMPTY;
+            })
           );
         }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((result) => {
-        if (!result) return;
-        const { application } = result;
-        this.application = application;
-        this.formGroup.reset(application);
-        this.selectedSections.set(application.preferred_sections);
+      .subscribe(({ term, saved, profile }) => {
+        this.term.set(term);
+        if (saved === undefined) return;
+        this.application =
+          saved ??
+          this.buildEmptyApplication(profile, this.termId, this.requestedType);
+        if (
+          this.application.type === this.requestedType &&
+          ['new_uta', 'gta'].includes(this.requestedType)
+        ) {
+          [this.formGroup, this.fields] = this.applicationsService.getForm(
+            this.application,
+            () =>
+              this.hasSubmittedApplication
+                ? this.application?.intro_video_url
+                : undefined
+          );
+          this.formSubscriptions.add(
+            this.formGroup.valueChanges.subscribe(() => this.onEdit())
+          );
+        }
+        this.loadState.set('ready');
       });
-
-    this.term$ = termId$.pipe(
-      switchMap((termId: string) => this.academicsService.getTerm(termId)),
-      shareReplay({ bufferSize: 1, refCount: true })
-    );
-    this.showApplicationAssignmentCard$ = this.term$.pipe(
-      switchMap((term: Term) => this.watchApplicationAssignmentCard(term))
-    );
-    this.term = toSignal(this.term$);
-    this.showApplicationAssignmentCard = toSignal(
-      this.showApplicationAssignmentCard$,
-      { initialValue: false }
-    );
+  }
+  retryLoad(): void {
+    this.reload.next();
   }
 
   private buildEmptyApplication(
@@ -253,39 +284,150 @@ export class ApplicationFormComponent {
     );
   }
 
-  onSubmit() {
-    if (this.submissionState() === 'saving') return;
-    if (this.formGroup.invalid) {
-      this.formGroup.markAllAsTouched();
-      this.submissionState.set({
-        title: 'Complete the required fields to save',
+  private hasEdits(): boolean {
+    const form = this.formGroup,
+      saved = this.application;
+    if (!form || !saved) return false;
+    return this.fields.some((field) => {
+      const value = form.controls[field.name].value;
+      if (field.name === 'preferred_sections') {
+        if (value === null) return saved.preferred_sections.length > 0;
+        if (!Array.isArray(value)) return true;
+        if (saved.id === null && !value.length) return true;
+        return (
+          value.length !== saved.preferred_sections.length ||
+          value.some(
+            (section, i) => section.id !== saved.preferred_sections[i].id
+          )
+        );
+      }
+      return (value ?? '') !== (saved[field.name] ?? '');
+    });
+  }
+
+  private localIssues(): SaveIssue[] {
+    const form = this.formGroup!;
+    return this.fields
+      .filter((field) =>
+        Object.keys(form.controls[field.name].errors ?? {}).some(
+          (key) => key !== 'server'
+        )
+      )
+      .map((field) => validationIssue(field));
+  }
+
+  issuesFor(name: ApplicationFormField['name']): SaveIssue[] {
+    return (
+      this.saveError()?.issues.filter((issue) => issue.field === name) ?? []
+    );
+  }
+
+  private onEdit(): void {
+    if (this.submissionState() !== 'saving')
+      this.submissionState.set(this.hasEdits() ? 'dirty' : 'idle');
+    const error = this.saveError();
+    if (!error?.issues.some((issue) => issue.field)) return;
+    const issues = error.status
+      ? error.issues.filter(
+          (issue) =>
+            !issue.field ||
+            this.formGroup!.controls[issue.field].hasError('server')
+        )
+      : this.localIssues();
+    this.saveError.set(issues.length ? { ...error, issues } : null);
+  }
+
+  private showError(error: ApplicationSaveError): void {
+    this.copyState.set('idle');
+    this.saveError.set(error);
+    this.saveAlert()?.nativeElement.focus();
+  }
+
+  focusField(event: MouseEvent, field: string): void {
+    event.preventDefault();
+    document.getElementById('answer-' + field)?.focus();
+  }
+
+  async copyDiagnostics(): Promise<void> {
+    const error = this.saveError();
+    if (!error?.diagnostics) return;
+    try {
+      await navigator.clipboard.writeText(error.diagnostics);
+      if (this.saveError() === error) this.copyState.set('copied');
+    } catch {
+      if (this.saveError() === error) this.copyState.set('manual');
+    }
+  }
+
+  onSubmit(): void {
+    const form = this.formGroup,
+      original = this.application;
+    if (
+      !form ||
+      !original ||
+      this.loadState() !== 'ready' ||
+      this.submissionState() === 'saving'
+    )
+      return;
+    for (const control of Object.values(form.controls)) {
+      if (control.hasError('server'))
+        control.updateValueAndValidity({ emitEvent: false });
+    }
+    const issues = this.localIssues();
+    if (issues.length) {
+      form.markAllAsTouched();
+      this.showError({
+        title: 'Check your answers to save',
         guidance: 'Your other answers are still here.',
-        issues: this.fields
-          .filter((field) => this.formGroup.get(field.name)?.invalid)
-          .map((field) => ({ field: field.title, message: 'Required' }))
+        issues
       });
       return;
     }
-    const applicationToSubmit: Application = {
-      ...this.application,
-      ...this.formGroup.value,
-      preferred_sections: this.selectedSections()
+    const answers = form.getRawValue();
+    const ranking = answers['preferred_sections'];
+    const submission: Application = {
+      ...original,
+      ...answers,
+      preferred_sections: Array.isArray(ranking) ? ranking : []
     };
+    const first = original.id === null;
     this.submissionState.set('saving');
-
-    const result =
-      this.application.id == null
-        ? this.applicationsService.createApplication(applicationToSubmit)
-        : this.applicationsService.updateApplication(applicationToSubmit);
-
-    result.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (application: Application) => {
-        this.application = application;
-        this.submissionState.set('saved');
-      },
-      error: (error: unknown) => {
-        this.submissionState.set(applicationSaveError(error, this.fields));
-      }
-    });
+    this.saveError.set(null);
+    const request = first
+      ? this.applicationsService.createApplication(submission)
+      : this.applicationsService.updateApplication(submission);
+    this.formSubscriptions.add(
+      request.subscribe({
+        next: (saved) => {
+          this.application = saved;
+          this.submissionState.set(
+            this.hasEdits() ? 'dirty' : first ? 'submitted' : 'saved'
+          );
+        },
+        error: (failure: unknown) => {
+          const error = applicationSaveError(failure, this.fields);
+          this.submissionState.set(this.hasEdits() ? 'dirty' : 'idle');
+          if (error.status === 422) {
+            error.issues = error.issues.filter((issue) => {
+              if (!issue.field) return true;
+              const control = form.controls[issue.field];
+              // A student can correct the answer while the request is in flight.
+              if (control.value !== answers[issue.field]) return false;
+              control.setErrors(
+                { ...control.errors, server: issue.message },
+                { emitEvent: false }
+              );
+              control.markAsTouched();
+              return true;
+            });
+            if (error.issues.length === 0 && this.hasEdits()) {
+              error.guidance =
+                'Your entries are still here. Review your current answers and save again.';
+            }
+          }
+          this.showError(error);
+        }
+      })
+    );
   }
 }

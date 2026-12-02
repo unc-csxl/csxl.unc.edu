@@ -1,88 +1,162 @@
-<div class="my-1">
-  <mat-card-subtitle>{{ field.title }}</mat-card-subtitle>
-  @if (field.description.length > 0) {
+<div class="mb-4">
+  <mat-card-subtitle
+    ><label [id]="id + '-label'" [attr.for]="id">{{ field.title }}</label>
+    @if (!field.required) {
+      <span class="font-variant text-sm"> (optional)</span>
+    }
+  </mat-card-subtitle>
+  @if (field.description) {
     <div
+      [id]="id + '-help'"
       class="my-3 [&_li]:mb-1 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mb-3! [&_ul]:list-disc [&_ul]:pl-6"
       markdown
       [markdownData]="field.description"></div>
   }
-  <!-- Account for the different types of fields -->
-  @if (field.fieldType === fieldType.SHORT_TEXT) {
-    <mat-form-field appearance="outline" class="w-full">
-      <input
-        matInput
-        placeholder=""
-        [formControlName]="field.name"
-        name="name"
-        [required]="field.required" />
-    </mat-form-field>
-  }
-  @if (field.fieldType === fieldType.LONG_TEXT) {
-    <mat-form-field appearance="outline" class="w-full">
-      <textarea
-        matInput
-        placeholder=""
-        [formControlName]="field.name"
-        [name]="field.name"
-        [required]="field.required"></textarea>
-    </mat-form-field>
-  }
-  @if (field.fieldType === fieldType.DROP_DOWN) {
-    <mat-form-field appearance="outline" class="w-full">
-      <mat-select [formControlName]="field.name">
-        @for (option of field.dropdownItems; track option) {
-          <mat-option [value]="option">{{ option }}</mat-option>
-        }
-      </mat-select>
-    </mat-form-field>
-  }
-  @if (field.fieldType === fieldType.NUMBER) {
-    <mat-form-field appearance="outline" color="accent" class="w-full">
-      <input
-        type="number"
-        step="any"
-        matInput
-        placeholder=""
-        [formControlName]="field.name"
-        [name]="field.name"
-        required />
-    </mat-form-field>
-  }
   @if (field.fieldType === fieldType.COURSE_PREFERENCE) {
-    <mat-form-field appearance="outline" class="w-full">
-      <mat-label>Select Course Sections</mat-label>
-      <mat-chip-grid #chipGrid>
-        @for (section of selectedSections(); track section.id) {
-          <mat-chip-row (removed)="removeSection(section)">
-            {{ sectionLabel(section) }}
-            <button type="button" matChipRemove>
-              <mat-icon>cancel</mat-icon>
-            </button>
-          </mat-chip-row>
+    @if (ranked.length) {
+      <ol class="mb-3 list-decimal ps-6" [attr.aria-label]="field.title">
+        @for (section of ranked; track section.id; let i = $index) {
+          <li class="mb-1">
+            <div class="flex flex-wrap items-center gap-x-1">
+              <span class="min-w-32 flex-1">{{ sectionLabel(section) }}</span>
+              <button
+                type="button"
+                mat-icon-button
+                [disabled]="$first"
+                class="disabled:opacity-35"
+                [attr.aria-label]="'Move up ' + sectionCode(section)"
+                title="Move up"
+                (click)="move(i, -1)">
+                <mat-icon>arrow_upward</mat-icon>
+              </button>
+              <button
+                type="button"
+                mat-icon-button
+                [disabled]="$last"
+                class="disabled:opacity-35"
+                [attr.aria-label]="'Move down ' + sectionCode(section)"
+                title="Move down"
+                (click)="move(i, 1)">
+                <mat-icon>arrow_downward</mat-icon>
+              </button>
+              <button
+                type="button"
+                mat-icon-button
+                [attr.aria-label]="'Remove ' + sectionCode(section)"
+                title="Remove"
+                (click)="remove(section)">
+                <mat-icon>close</mat-icon>
+              </button>
+            </div>
+          </li>
         }
-      </mat-chip-grid>
+      </ol>
+    }
+    <mat-form-field
+      appearance="outline"
+      subscriptSizing="dynamic"
+      class="w-full">
       <input
-        name="currentSection"
-        placeholder="Add Sections..."
-        #sectionInput
-        [(ngModel)]="currentSectionInput"
-        [ngModelOptions]="{ standalone: true }"
-        [matChipInputFor]="chipGrid"
-        [matAutocomplete]="auto" />
+        matInput
+        #search
+        [id]="id"
+        [attr.aria-labelledby]="id + '-label'"
+        [aria-describedby]="describedBy"
+        [attr.aria-invalid]="messages.length > 0"
+        placeholder="Search by course, title, or instructor"
+        [matAutocomplete]="auto"
+        (input)="query.set(search.value)" />
       <mat-autocomplete
         #auto="matAutocomplete"
-        (optionSelected)="selectedSection($event)">
-        @for (
-          section of applicationsService.eligibleSections();
-          track section.id
-        ) {
-          @if (!selectedSections().includes(section)) {
-            <mat-option [value]="section">{{
-              sectionLabel(section)
-            }}</mat-option>
-          }
+        (optionSelected)="choose($event.option.value, search)">
+        @for (section of available; track section.id) {
+          <mat-option [value]="section">{{ sectionLabel(section) }}</mat-option>
+        } @empty {
+          <mat-option
+            disabled
+            class="opacity-100! [&_.mdc-list-item__primary-text]:opacity-100!"
+            >{{ emptySearchMessage }}</mat-option
+          >
         }
       </mat-autocomplete>
     </mat-form-field>
+    @if (applicationsService.sectionLoadState() === 'error') {
+      <p role="status">
+        The course list couldn’t load.
+        <button
+          type="button"
+          mat-button
+          (click)="applicationsService.getEligibleSections()">
+          Try again
+        </button>
+      </p>
+    }
+    @if (ranked.length === 0) {
+      <label class="mt-2 flex min-h-10 items-center gap-2">
+        <input
+          type="checkbox"
+          #none
+          [checked]="control.value !== null"
+          (change)="setRanking(none.checked ? [] : null)" />
+        No applicable courses
+      </label>
+    }
+  } @else {
+    <mat-form-field
+      appearance="outline"
+      subscriptSizing="dynamic"
+      class="w-full">
+      @switch (field.fieldType) {
+        @case (fieldType.LONG_TEXT) {
+          <textarea
+            matInput
+            [id]="id"
+            [attr.aria-labelledby]="id + '-label'"
+            [aria-describedby]="describedBy"
+            [name]="field.name"
+            [formControl]="control"></textarea>
+        }
+        @case (fieldType.DROP_DOWN) {
+          <mat-select
+            [id]="id"
+            [aria-labelledby]="id + '-label'"
+            [aria-describedby]="describedBy"
+            [formControl]="control">
+            @for (option of field.dropdownItems; track option) {
+              <mat-option [value]="option">{{ option }}</mat-option>
+            }
+          </mat-select>
+        }
+        @case (fieldType.NUMBER) {
+          <input
+            matInput
+            type="number"
+            step="any"
+            [id]="id"
+            [attr.aria-labelledby]="id + '-label'"
+            [aria-describedby]="describedBy"
+            [name]="field.name"
+            [formControl]="control" />
+        }
+        @default {
+          <input
+            matInput
+            [type]="field.name === 'intro_video_url' ? 'url' : 'text'"
+            [id]="id"
+            [attr.aria-labelledby]="id + '-label'"
+            [aria-describedby]="describedBy"
+            [attr.aria-required]="field.required"
+            [name]="field.name"
+            [formControl]="control" />
+        }
+      }
+    </mat-form-field>
+  }
+  @if (messages.length) {
+    <div [id]="id + '-error'" class="font-error mt-1 text-sm">
+      @for (issue of messages; track $index) {
+        <p class="m-0!">{{ issue.message }}</p>
+      }
+    </div>
   }
 </div>

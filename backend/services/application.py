@@ -2,7 +2,8 @@
 
 from typing import List
 from fastapi import Depends
-from sqlalchemy import update, delete, select, or_
+from sqlalchemy import delete, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from typing import Dict
 from backend.entities import section_application_table
@@ -91,28 +92,14 @@ class ApplicationService:
             application.model_copy(update={"id": None})
         )
         self._session.add(application_entity)
-        self._session.commit()
-
-        # Add the user's section preferences to the new application
-        for preference, section in enumerate(application.preferred_sections):
-            self._session.execute(
-                section_application_table.insert().values(
-                    {
-                        "section_id": section.id,
-                        "application_id": application_entity.id,
-                        "preference": preference,
-                    }
-                )
-            )
-            self._session.commit()  # This is an issue due to the table not being an entity.
-
-        # Return the added data
-        return application_entity.to_model()
+        return self._save_with_preferences(
+            application_entity, application.preferred_sections
+        )
 
     def update(self, subject: User, application: Application) -> Application:
         """Updates an application"""
         application_entity = (
-            self._session.get(ApplicationEntity, application.id)
+            self._session.get(ApplicationEntity, application.id, with_for_update=True)
             if application.id is not None
             else None
         )
@@ -144,32 +131,42 @@ class ApplicationService:
         application_entity.desired_improvement = application.desired_improvement
         application_entity.advisor = application.advisor
 
-        # Save changes
-        self._session.commit()
-
-        # Update the user's section preferences
-        self._session.execute(
-            delete(section_application_table).filter(
-                section_application_table.c.application_id == application.id
-            )
+        return self._save_with_preferences(
+            application_entity, application.preferred_sections
         )
-        self._session.commit()
 
-        # Add the user's section preferences to the new application
-        for preference, section in enumerate(application.preferred_sections):
-            self._session.execute(
-                section_application_table.insert().values(
-                    {
-                        "section_id": section.id,
-                        "application_id": application_entity.id,
-                        "preference": preference,
-                    }
+    def _save_with_preferences(
+        self, entity: ApplicationEntity, sections: list[CatalogSectionIdentity]
+    ) -> Application:
+        """Commit answers and ranked sections together, keeping each section's first rank."""
+        try:
+            if entity.id is not None:
+                self._session.execute(
+                    delete(section_application_table).where(
+                        section_application_table.c.application_id == entity.id
+                    )
                 )
-            )
-            self._session.commit()  # This is an issue due to the table not being an entity.
-
-        # Return the modified data
-        return application_entity.to_model()
+            self._session.flush()
+            section_ids = dict.fromkeys(section.id for section in sections)
+            if section_ids:
+                self._session.execute(
+                    section_application_table.insert(),
+                    [
+                        dict(
+                            application_id=entity.id,
+                            section_id=section_id,
+                            preference=rank,
+                        )
+                        for rank, section_id in enumerate(section_ids)
+                    ],
+                )
+            self._session.expire(entity, ["preferred_sections"])
+            saved = entity.to_model()
+            self._session.commit()
+            return saved
+        except SQLAlchemyError:
+            self._session.rollback()
+            raise
 
     def delete(self, application_id: int, subject: User) -> None:
         """Deletes an application."""
