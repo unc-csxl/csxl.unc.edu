@@ -20,6 +20,7 @@ from backend.api import authentication
 from backend.api.academics import hiring_offers
 from backend.database import db_session
 from backend.entities import (
+    ApplicationEntity,
     HiringAssignmentEntity,
     IssuedOfferEntity,
     PermissionEntity,
@@ -272,6 +273,75 @@ def test_fractional_academic_hours_survive_submission_edit_and_review(
     assert request_as("Maya", "PUT", path, json=edit).json()["academic_hours"] == 16.25
     edit["academic_hours"] = None
     assert request_as("Maya", "PUT", path, json=edit).json()["academic_hours"] is None
+
+
+@pytest.mark.parametrize("kind", ["new_uta", "gta"])
+def test_application_save_times_follow_successful_saves(
+    kind: str, request_as: RequestAs, session: Session
+) -> None:
+    path = "applications/ta"
+    draft = {"user_id": 7, "term_id": "27S", "type": kind, "preferred_sections": []}
+    created = request_as("Maya", "POST", path, json=draft)
+    assert created.status_code == 200
+    first = created.json()
+    assert {"created_at", "updated_at"}.isdisjoint(first)
+    record = session.get_one(ApplicationEntity, first["id"])
+    submitted = record.created_at
+    assert submitted is not None and submitted.utcoffset() is not None
+    assert submitted == record.updated_at
+
+    section = session.scalars(
+        select(SectionEntity).where(SectionEntity.course_site_id == 1)
+    ).first()
+    assert section is not None
+    # Even if a client supplies dates, the database timestamps the ranking-only save.
+    edit = {
+        **draft,
+        "id": first["id"],
+        "preferred_sections": [section.to_catalog_identity_model().model_dump()],
+        "created_at": "2000-01-01T00:00:00Z",
+        "updated_at": "2000-01-01T00:00:00Z",
+    }
+    response = request_as("Maya", "PUT", path, json=edit)
+    assert response.status_code == 200
+    saved = response.json()
+    assert {"created_at", "updated_at"}.isdisjoint(saved)
+    session.refresh(record)
+    modified = record.updated_at
+    assert record.created_at == submitted
+    assert modified is not None and modified > submitted
+    assert request_as("Maya", "GET", path + "/user/27S").json() == saved
+
+    reviews = request_as("Ina", "GET", "hiring/1").json()["not_processed"]
+    review = next(
+        row["application"] for row in reviews if row["application_id"] == first["id"]
+    )
+    assert datetime.fromisoformat(review["created_at"]) == submitted
+    assert datetime.fromisoformat(review["updated_at"]) == modified
+
+
+def test_pretracking_application_records_only_its_next_save(
+    request_as: RequestAs, session: Session
+) -> None:
+    path = "applications/ta"
+    original = request_as("Reese", "GET", path + "/user/27S").json()
+    application = session.get(ApplicationEntity, original["id"])
+    assert application is not None
+    application.created_at = None
+    application.updated_at = None
+    session.commit()
+    historical = request_as("Reese", "GET", path + "/user/27S").json()
+    assert {"created_at", "updated_at"}.isdisjoint(historical)
+
+    response = request_as("Reese", "PUT", path, json=historical)
+    assert response.status_code == 200
+    created_at, updated_at = session.execute(
+        select(ApplicationEntity.created_at, ApplicationEntity.updated_at).where(
+            ApplicationEntity.id == original["id"]
+        )
+    ).one()
+    assert created_at is None
+    assert updated_at is not None and updated_at.utcoffset() is not None
 
 
 def test_hiring_writes_require_the_grant_for_that_operation(

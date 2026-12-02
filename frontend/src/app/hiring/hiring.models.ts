@@ -11,6 +11,8 @@ import { CatalogSectionIdentity } from '../applications/applications.model';
 import { PublicProfile } from '../profile/profile.service';
 
 export interface ApplicationOverview {
+  readonly created_at?: string | null;
+  readonly updated_at?: string | null;
   type: string;
   applicant_name: string;
   academic_hours: number | null;

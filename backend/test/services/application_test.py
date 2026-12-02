@@ -2,7 +2,11 @@
 
 # PyTest
 import pytest
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from backend.entities.application_entity import ApplicationEntity
 
 from backend.services.exceptions import (
     UserPermissionException,
@@ -182,11 +186,18 @@ def test_duplicate_choices_keep_first_rank(application_svc: ApplicationService) 
 
 @pytest.mark.parametrize("existing", [False, True])
 def test_failed_ranking_write_rolls_back_answers(
-    application_svc: ApplicationService, existing: bool
+    application_svc: ApplicationService, session: Session, existing: bool
 ) -> None:
     subject = user_data.student if existing else user_data.ambassador
     before = application_svc.get_application(term_data.current_term.id, subject)
     assert (before is not None) == existing
+    timestamps = select(
+        ApplicationEntity.created_at, ApplicationEntity.updated_at
+    ).where(
+        ApplicationEntity.user_id == subject.id,
+        ApplicationEntity.term_id == term_data.current_term.id,
+    )
+    before_times = session.execute(timestamps).one_or_none()
     first = hiring_data.new_application.preferred_sections[0]
     application = (before or hiring_data.new_application).model_copy(
         update={
@@ -198,3 +209,4 @@ def test_failed_ranking_write_rolls_back_answers(
     with pytest.raises(IntegrityError):
         save(subject, application)
     assert application_svc.get_application(term_data.current_term.id, subject) == before
+    assert session.execute(timestamps).one_or_none() == before_times

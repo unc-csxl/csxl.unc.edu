@@ -185,4 +185,29 @@
         name="notes"></textarea>
     </mat-form-field>
   }
+  @if (
+    data.review.application.created_at || data.review.application.updated_at
+  ) {
+    <mat-divider />
+    <dl
+      aria-label="Application timestamps"
+      class="my-2 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      @if (data.review.application.created_at; as created) {
+        <div>
+          <dt class="semibold">First submitted</dt>
+          <dd class="m-0">
+            <time [attr.datetime]="created">{{ formatTime(created) }}</time>
+          </dd>
+        </div>
+      }
+      @if (data.review.application.updated_at; as updated) {
+        <div>
+          <dt class="semibold">Last saved</dt>
+          <dd class="m-0">
+            <time [attr.datetime]="updated">{{ formatTime(updated) }}</time>
+          </dd>
+        </div>
+      }
+    </dl>
+  }
 </mat-dialog-content>

@@ -2,7 +2,7 @@
 
 from typing import List
 from fastapi import Depends
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from typing import Dict
@@ -97,7 +97,7 @@ class ApplicationService:
         )
 
     def update(self, subject: User, application: Application) -> Application:
-        """Updates an application"""
+        """Save answers and ranked choices and record the time of this save."""
         application_entity = (
             self._session.get(ApplicationEntity, application.id, with_for_update=True)
             if application.id is not None
@@ -112,7 +112,8 @@ class ApplicationService:
                 subject, "applications.update", f"applications/{application_entity.id}"
             )
 
-        # Update the application
+        # A save can change only the ranked choices, which live in a different table.
+        application_entity.updated_at = func.statement_timestamp()
         if "academic_hours" in application.model_fields_set:
             application_entity.academic_hours = application.academic_hours
         application_entity.extracurriculars = application.extracurriculars

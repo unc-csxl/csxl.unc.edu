@@ -17,6 +17,17 @@ import { FormControl } from '@angular/forms';
 import { HiringService } from '../../hiring.service';
 import { Observable, Subscription, catchError, debounceTime, of } from 'rxjs';
 
+const applicationTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short'
+});
+
 export interface ApplicationDialogData {
   courseSiteId: number;
   review: ApplicationReviewOverview;
@@ -31,6 +42,10 @@ export interface ApplicationDialogData {
   standalone: false
 })
 export class ApplicationDialog implements OnInit, OnDestroy {
+  protected formatTime(instant: string): string {
+    return applicationTime.format(new Date(instant));
+  }
+
   notes = new FormControl('');
   private notesSubscription?: Subscription;
   savingLevel = false;

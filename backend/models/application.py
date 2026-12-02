@@ -1,4 +1,4 @@
-from pydantic import BaseModel, FiniteFloat
+from pydantic import AwareDatetime, BaseModel, FiniteFloat
 
 from .comp_227 import Comp227
 from .public_user import PublicUser
@@ -79,6 +79,8 @@ class ApplicationOverview(BaseModel):
 
 class ApplicationUnderReview(BaseModel):
     id: int | None = None
+    created_at: AwareDatetime | None = None
+    updated_at: AwareDatetime | None = None
     type: str
     applicant: PublicUser
     applicant_name: str

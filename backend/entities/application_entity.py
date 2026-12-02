@@ -1,11 +1,15 @@
 """Definition of SQLAlchemy table-backed object mapping entity for Applications."""
 
+from datetime import datetime
+
 from sqlalchemy import (
+    DateTime,
     Integer,
     String,
     Float,
     ForeignKey,
     Enum as SQLAlchemyEnum,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -42,6 +46,12 @@ class ApplicationEntity(EntityBase):
 
     # Unique ID for the application
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.statement_timestamp()
+    )
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.statement_timestamp()
+    )
 
     # The user associated with the application
     # NOTE: This field establishes a one-to-many relationship between the user and application tables.
@@ -219,6 +229,8 @@ class ApplicationEntity(EntityBase):
         This method converts an application into an application overview.
         """
         return ApplicationUnderReview(
+            created_at=self.created_at,
+            updated_at=self.updated_at,
             applicant_name=f"{self.user.first_name} {self.user.last_name}",
             applicant=PublicUser(
                 id=self.user.id,

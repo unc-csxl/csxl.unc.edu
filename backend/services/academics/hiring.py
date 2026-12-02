@@ -735,6 +735,8 @@ class HiringService:
         """
         return ApplicationUnderReview(
             id=application.id,
+            created_at=application.created_at,
+            updated_at=application.updated_at,
             type=str(application.type),
             applicant=applicant.to_public_model(),
             applicant_name=applicant.first_name + " " + applicant.last_name,
