@@ -10,13 +10,21 @@
 import {
   Component,
   DestroyRef,
+  ElementRef,
   WritableSignal,
+  afterRenderEffect,
+  computed,
   inject,
-  signal
+  signal,
+  viewChild
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormGroup } from '@angular/forms';
 import { ApplicationFormField } from './application-forms';
+import {
+  ApplicationSaveError,
+  applicationSaveError
+} from './application-save-error';
 import { ActivatedRoute, Data, ParamMap } from '@angular/router';
 import { ApplicationsService } from '../applications.service';
 import { Application, ApplicationSectionChoice } from '../applications.model';
@@ -67,7 +75,14 @@ export class ApplicationFormComponent {
   formGroup!: FormGroup;
   fields!: ApplicationFormField[];
   selectedSections: WritableSignal<ApplicationSectionChoice[]> = signal([]);
-  submissionState = signal<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  submissionState = signal<'idle' | 'saving' | 'saved' | ApplicationSaveError>(
+    'idle'
+  );
+  readonly saveError = computed(() => {
+    const state = this.submissionState();
+    return typeof state === 'object' ? state : null;
+  });
+  private readonly saveAlert = viewChild<ElementRef<HTMLElement>>('saveAlert');
 
   application!: Application;
 
@@ -87,6 +102,7 @@ export class ApplicationFormComponent {
     protected applicationsService: ApplicationsService,
     protected academicsService: AcademicsService
   ) {
+    afterRenderEffect(() => this.saveAlert()?.nativeElement.focus());
     const termId$ = this.route.paramMap.pipe(
       map((params: ParamMap) => params.get('term') ?? ''),
       distinctUntilChanged()
@@ -238,29 +254,38 @@ export class ApplicationFormComponent {
   }
 
   onSubmit() {
-    if (this.formGroup.valid && this.submissionState() !== 'saving') {
-      const applicationToSubmit: Application = {
-        ...this.application,
-        ...this.formGroup.value,
-        preferred_sections: this.selectedSections()
-      };
-      this.submissionState.set('saving');
-
-      const result =
-        this.application.id == null
-          ? this.applicationsService.createApplication(applicationToSubmit)
-          : this.applicationsService.updateApplication(applicationToSubmit);
-
-      result.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: (application: Application) => {
-          // Keep the returned ID so subsequent saves update this application.
-          this.application = application;
-          this.submissionState.set('saved');
-        },
-        error: (_: unknown) => {
-          this.submissionState.set('error');
-        }
+    if (this.submissionState() === 'saving') return;
+    if (this.formGroup.invalid) {
+      this.formGroup.markAllAsTouched();
+      this.submissionState.set({
+        title: 'Complete the required fields to save',
+        guidance: 'Your other answers are still here.',
+        issues: this.fields
+          .filter((field) => this.formGroup.get(field.name)?.invalid)
+          .map((field) => ({ field: field.title, message: 'Required' }))
       });
+      return;
     }
+    const applicationToSubmit: Application = {
+      ...this.application,
+      ...this.formGroup.value,
+      preferred_sections: this.selectedSections()
+    };
+    this.submissionState.set('saving');
+
+    const result =
+      this.application.id == null
+        ? this.applicationsService.createApplication(applicationToSubmit)
+        : this.applicationsService.updateApplication(applicationToSubmit);
+
+    result.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (application: Application) => {
+        this.application = application;
+        this.submissionState.set('saved');
+      },
+      error: (error: unknown) => {
+        this.submissionState.set(applicationSaveError(error, this.fields));
+      }
+    });
   }
 }

@@ -3,6 +3,7 @@ import {
   HttpRequest,
   HttpHandler,
   HttpEvent,
+  HttpContextToken,
   HttpInterceptor,
   HttpResponse,
   HttpErrorResponse
@@ -13,6 +14,9 @@ import { NavigationService } from './navigation.service';
 import { AuthenticationService } from '../authentication.service';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
+
+/** The caller displays save errors in place and keeps the user's form open. */
+export const HANDLE_ERRORS_LOCALLY = new HttpContextToken(() => false);
 
 export function isPermissionDenied(error: HttpErrorResponse): boolean {
   return (
@@ -49,7 +53,12 @@ export class HttpRequestInterceptor implements HttpInterceptor {
         } else {
           this.navigationService.setSending(false);
         }
-        if (!(e instanceof HttpErrorResponse)) throw e;
+        if (
+          !(e instanceof HttpErrorResponse) ||
+          request.context.get(HANDLE_ERRORS_LOCALLY)
+        ) {
+          throw e;
+        }
         if (e.status === 401) {
           this.authService.signOut();
           return EMPTY;

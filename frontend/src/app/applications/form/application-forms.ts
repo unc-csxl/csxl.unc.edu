@@ -138,7 +138,7 @@ Please add a link to your UNLISTED (NOT PRIVATE!) YouTube video below. Be sure t
     name: 'academic_hours',
     title: 'Academic Hours',
     description:
-      'How many academic hours are you planning to enroll in next semester? You can enter fractional hours, such as 15.5.',
+      'How many academic hours are you planning to enroll in next semester?',
     fieldType: FormFieldType.NUMBER,
     dropdownItems: undefined,
     required: true

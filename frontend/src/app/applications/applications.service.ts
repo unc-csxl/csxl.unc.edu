@@ -15,7 +15,8 @@ import {
   GTA_APPLICATION_FORM,
   UTA_APPLICATION_FORM
 } from './form/application-forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
+import { HANDLE_ERRORS_LOCALLY } from '../navigation/http-request.interceptor';
 import { Application, ApplicationSectionChoice } from './applications.model';
 import { Observable, map } from 'rxjs';
 
@@ -46,12 +47,16 @@ export class ApplicationsService {
 
   /** Creates an application and returns the result. */
   createApplication(application: Application): Observable<Application> {
-    return this.http.post<Application>(`/api/applications/ta`, application);
+    return this.http.post<Application>(`/api/applications/ta`, application, {
+      context: new HttpContext().set(HANDLE_ERRORS_LOCALLY, true)
+    });
   }
 
   /** Updates an application and returns the result. */
   updateApplication(application: Application): Observable<Application> {
-    return this.http.put<Application>(`/api/applications/ta`, application);
+    return this.http.put<Application>(`/api/applications/ta`, application, {
+      context: new HttpContext().set(HANDLE_ERRORS_LOCALLY, true)
+    });
   }
 
   /**

@@ -2918,3 +2918,114 @@ test('Saving a draft keeps a lower course pane mounted and in view', async () =>
     await page.context().close();
   }
 });
+
+test('Student application save errors preserve answers and explain how to retry', async () => {
+  await resetFixture();
+  const endpoint = '**/api/applications/ta';
+  try {
+    const page = await applyUTA(browser, 'Maya', {
+      beforeSubmit: async (page, form) => {
+        const hours = form.locator('input[name="academic_hours"]');
+        const submit = button(form, 'Submit Application');
+        const alert = form.getByRole('alert');
+        await hours.fill('');
+        await submit.click();
+        await alert.getByText('Complete the required fields to save').waitFor();
+        assert.match(await alert.innerText(), /Academic Hours/);
+        await hours.fill('12.5');
+
+        // Forward one malformed field to the real API to exercise FastAPI's 422.
+        await page.route(
+          endpoint,
+          (route) =>
+            route.continue({
+              postData: JSON.stringify({
+                ...route.request().postDataJSON(),
+                academic_hours: 'invalid-hours-fixture'
+              })
+            }),
+          { times: 1 }
+        );
+        await submit.click();
+        await alert.getByText('HTTP 422').waitFor();
+        assert.match(await alert.innerText(), /Academic Hours.*valid number/s);
+        assert.doesNotMatch(
+          await alert.innerText(),
+          /invalid-hours-fixture|VPN/
+        );
+        assert.equal(await hours.inputValue(), '12.5');
+      }
+    });
+
+    const open = '2026-12-01T15:00:00Z';
+    await clock(open);
+    await page.clock.setFixedTime(new Date(open));
+    await page.reload();
+    const form = page.locator('app-application-form form');
+    const save = button(form, 'Save Changes');
+    const alert = form.getByRole('alert');
+    const answer = form.locator('textarea[name="extracurriculars"]');
+    await answer.fill('An unsaved tutoring schedule.');
+    for (const [response, expected] of [
+      [
+        {
+          status: 403,
+          contentType: 'text/html',
+          body: '<h1>Gateway fixture</h1>'
+        },
+        'UNC VPN'
+      ],
+      [
+        {
+          status: 403,
+          headers: { 'X-CSXL-Permission-Denied': 'true' },
+          json: { message: 'This account cannot edit this application.' }
+        },
+        'This account cannot edit this application.'
+      ],
+      [
+        { status: 403, json: { detail: 'The application window has closed.' } },
+        'The application window has closed.'
+      ],
+      [
+        { status: 401, json: { detail: 'Unauthorized' } },
+        'Sign in in a new tab'
+      ],
+      [
+        {
+          status: 500,
+          json: {
+            message: 'The application service is temporarily unavailable.'
+          }
+        },
+        'The application service is temporarily unavailable.'
+      ]
+    ]) {
+      await page.route(endpoint, (route) => route.fulfill(response), {
+        times: 1
+      });
+      await save.click();
+      await alert.getByText(expected, { exact: false }).waitFor();
+      assert.match(
+        await alert.innerText(),
+        new RegExp('HTTP ' + response.status)
+      );
+      if (expected !== 'UNC VPN')
+        assert.doesNotMatch(await alert.innerText(), /VPN/);
+      assert.equal(await page.getByRole('dialog').count(), 0);
+      assert.equal(await answer.inputValue(), 'An unsaved tutoring schedule.');
+    }
+    await page.route(endpoint, (route) => route.abort('failed'), { times: 1 });
+    await save.click();
+    await alert.getByText('Connection to CSXL interrupted').waitFor();
+    await save.click();
+    await form
+      .getByText('Your application was successfully submitted.')
+      .waitFor();
+    assert.equal(await alert.count(), 0);
+    await page.reload();
+    assert.equal(await answer.inputValue(), 'An unsaved tutoring schedule.');
+  } finally {
+    await Promise.all(browser.contexts().map((context) => context.close()));
+  }
+});

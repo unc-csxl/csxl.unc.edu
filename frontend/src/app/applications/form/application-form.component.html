@@ -81,6 +81,43 @@
           }
         </mat-card-content>
         <mat-card-actions class="flex flex-col! items-start! gap-3">
+          @if (saveError(); as error) {
+            <div
+              #saveAlert
+              role="alert"
+              tabindex="-1"
+              class="font-error flex w-full items-start gap-3 rounded-lg border-s-4 border-current bg-current/5 p-4">
+              <mat-icon aria-hidden="true" class="shrink-0"
+                >error_outline</mat-icon
+              >
+              <div class="font-on-surface min-w-0 wrap-anywhere">
+                <h3 class="title-medium m-0!">{{ error.title }}</h3>
+                @if (error.issues?.length) {
+                  <ul class="my-2! list-disc ps-5">
+                    @for (issue of error.issues; track $index) {
+                      <li>
+                        @if (issue.field) {
+                          <strong>{{ issue.field }}</strong> —
+                        }
+                        {{ issue.message }}
+                      </li>
+                    }
+                  </ul>
+                }
+                <p class="mt-1! mb-0!">{{ error.guidance }}</p>
+                @if (error.status === 401) {
+                  <a [href]="signInUrl" target="_blank" rel="noopener"
+                    >Sign in in a new tab</a
+                  >
+                }
+                @if (error.status) {
+                  <p class="font-variant mt-2! mb-0! text-sm">
+                    HTTP {{ error.status }}
+                  </p>
+                }
+              </div>
+            </div>
+          }
           <button
             type="submit"
             class="submit-button"
@@ -104,13 +141,6 @@
               </p>
             }
           </div>
-          @if (submissionState() === 'error') {
-            <p role="alert">
-              We couldn't confirm that your application was saved. Your entries
-              are still here. Please check your connection and reload this page
-              to check your saved application before trying again.
-            </p>
-          }
         </mat-card-actions>
       </mat-pane>
     </form>
