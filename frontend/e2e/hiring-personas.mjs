@@ -299,6 +299,11 @@ const books = [
         3
       ),
       chapter(
+        'Reassign an offer or appointment to another course',
+        'Cece moves Maya’s offer to COMP 210 before she accepts. After HR starts work, Cece moves the appointment to COMP 301 and checks both changes in its history.',
+        41
+      ),
+      chapter(
         'Make a backup offer after a decline',
         'Maya was Ina’s first choice and Blair was next. Cece checks the course pane, gives Blair a new response deadline, and verifies the replacement offer.',
         8
@@ -486,6 +491,11 @@ const books = [
         'Process a reduction in a hired student’s hours',
         'Cece reduces Maya’s appointment to five hours. Tatyana checks the old and new terms and records that payroll was updated.',
         4
+      ),
+      chapter(
+        'Acknowledge a course reassignment',
+        'Tatyana claims Maya’s course change, checks the previous and new courses, and acknowledges the move.',
+        41
       ),
       chapter(
         'Process an increase in a hired student’s hours',

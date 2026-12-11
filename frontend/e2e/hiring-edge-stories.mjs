@@ -1454,13 +1454,24 @@ export function registerEdgeCases(story) {
     'Reassign a TA course before acceptance and after HR starts',
     async (r, browser) => {
       const { lead, student, id } = await openJob(browser);
-      await action(lead, id, 'Reassign Course', async (form) => {
-        await form
-          .getByLabel('Destination course')
-          .selectOption({ label: 'COMP 210-001' });
-        await r.capture(lead, 'Cece · hiring coordinator', 'Select the destination course',
-          'Cece selects COMP 210 for Maya’s open COMP 211 offer.', form);
-      }, r.actionMenu('Cece'));
+      await action(
+        lead,
+        id,
+        'Reassign Course',
+        async (form) => {
+          await form
+            .getByLabel('Destination course')
+            .selectOption({ label: 'COMP 210-001' });
+          await r.capture(
+            lead,
+            'Cece · hiring coordinator',
+            'Select the destination course',
+            'Cece selects COMP 210 for Maya’s open COMP 211 offer.',
+            form
+          );
+        },
+        r.actionMenu('Cece')
+      );
       await student.reload();
       const open = await state(student, id, 'Offer Open');
       await open
@@ -1471,8 +1482,14 @@ export function registerEdgeCases(story) {
       const hr = await actor(browser, 'Tatyana', hrPath);
       const appointmentsTab = hr.getByRole('tab', { name: /^Appointments/ });
       const payrollTab = hr.getByRole('tab', { name: /^Payroll changes/ });
-      await appointmentsTab.locator('.mat-badge-content').filter({ hasText: /^1/ }).waitFor();
-      await payrollTab.locator('.mat-badge-content').filter({ hasText: /^0/ }).waitFor();
+      await appointmentsTab
+        .locator('.mat-badge-content')
+        .filter({ hasText: /^1/ })
+        .waitFor();
+      await payrollTab
+        .locator('.mat-badge-content')
+        .filter({ hasText: /^0/ })
+        .waitFor();
       await action(hr, id, 'Initiate I-9');
       await course(lead, '210');
       const { case_id } = await action(lead, id, 'Reassign Course', (form) =>
@@ -1490,8 +1507,13 @@ export function registerEdgeCases(story) {
       const history = lead.getByRole('dialog', { name: 'Assignment history' });
       await history.getByText('COMP 211 → COMP 210', { exact: true }).waitFor();
       await history.getByText('COMP 210 → COMP 301', { exact: true }).waitFor();
-      await r.capture(lead, 'Cece · hiring coordinator', 'Verify the course changes in assignment history',
-        'The same appointment records both course moves and the student’s acceptance.', history);
+      await r.capture(
+        lead,
+        'Cece · hiring coordinator',
+        'Verify the course changes in assignment history',
+        'The same appointment records both course moves and the student’s acceptance.',
+        history
+      );
       await student.reload();
       const current = await state(student, id, 'Awaiting I-9');
       await current
@@ -1503,12 +1525,20 @@ export function registerEdgeCases(story) {
       );
 
       await payrollTab.click();
-      await payrollTab.locator('.mat-badge-content').filter({ hasText: /^1/ }).waitFor();
+      await payrollTab
+        .locator('.mat-badge-content')
+        .filter({ hasText: /^1/ })
+        .waitFor();
       const item = hr.locator('[data-case="' + case_id + '"]');
       await item.getByText('Unclaimed', { exact: true }).waitFor();
       assert.equal(await button(item, 'Acknowledge course change').count(), 0);
-      await r.capture(hr, 'Tatyana · HR', 'Claim the course reassignment',
-        'The unclaimed case shows the move from COMP 210 to COMP 301.', item);
+      await r.capture(
+        hr,
+        'Tatyana · HR',
+        'Claim the course reassignment',
+        'The unclaimed case shows the move from COMP 210 to COMP 301.',
+        item
+      );
       await caseAction(hr, case_id, 'Claim');
       await r.capture(
         hr,
@@ -1522,12 +1552,18 @@ export function registerEdgeCases(story) {
         .getByRole('status')
         .filter({ hasText: 'Course change acknowledged' })
         .waitFor();
-      await payrollTab.locator('.mat-badge-content').filter({ hasText: /^0/ }).waitFor();
+      await payrollTab
+        .locator('.mat-badge-content')
+        .filter({ hasText: /^0/ })
+        .waitFor();
       await appointmentsTab.click();
       await placement(hr, id).getByText('COMP 301', { exact: true }).waitFor();
       await certifyI9(hr, id);
       await action(hr, id, 'Complete paid hiring');
-      await appointmentsTab.locator('.mat-badge-content').filter({ hasText: /^0/ }).waitFor();
+      await appointmentsTab
+        .locator('.mat-badge-content')
+        .filter({ hasText: /^0/ })
+        .waitFor();
     }
   );
 
