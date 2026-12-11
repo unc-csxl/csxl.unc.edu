@@ -167,6 +167,7 @@ def test_staff_reads_exports_and_course_grants(
         ("admin/27S/comp-227-matches/csv", leads),
         ("level", leads),
         ("hr/27S/i9-date-defaults", {"Tatyana"}),
+        ("hr/27S/work-counts", {"Tatyana"}),
         ("hr/changes?term_id=27S", {"Cece", "Tatyana"}),
         ("summary/27S?scope=paid", staff_summary),
         ("summary/27S/csv?scope=paid", staff_summary),
@@ -646,6 +647,170 @@ def test_offer_ownership_staff_writes_and_payroll_visibility(
         "level",
         "status",
     }
+
+
+def test_course_move_follows_the_offer_and_requires_a_payroll_owner_after_hr_work(
+    request_as: RequestAs,
+) -> None:
+    draft = request_as(
+        "Cece",
+        "POST",
+        "hiring/assignment",
+        json={
+            "command_key": str(uuid4()),
+            "term_id": "27S",
+            "course_site_id": 1,
+            "level_id": 1,
+            "user_id": 7,
+        },
+    ).json()
+    row_id = draft["id"]
+    assignment = f"hiring/assignment/{row_id}"
+    actions = assignment + "/actions"
+    sent = request_as(
+        "Cece",
+        "POST",
+        actions,
+        json={
+            "action": "Send",
+            "command_key": str(uuid4()),
+            "revision": draft["revision"],
+            "deadline": DEADLINE,
+        },
+    )
+    assert sent.status_code == 200, sent.text
+    mine = "hiring/offers/mine"
+    original = request_as("Maya", "GET", mine).json()[0]
+    move = {
+        "action": "Reassign Course",
+        "command_key": str(uuid4()),
+        "course_site_id": 2,
+        "revision": original["revision"],
+        "offer_id": original["offer_id"],
+    }
+    for actor in ("Maya", "Ina", "Reese", "Tatyana"):
+        assert request_as(actor, "POST", actions, json=move).status_code == 403
+    for invalid in (
+        {"course_site_id": 1},
+        {"course_site_id": 20},
+        {"terms": {"level_id": 2}},
+    ):
+        assert (
+            request_as("Cece", "POST", actions, json={**move, **invalid}).status_code
+            == 422
+        )
+    assert request_as("Cece", "POST", actions, json=move).status_code == 200
+    offer = request_as("Maya", "GET", mine).json()[0]
+    assert offer["id"] == row_id and offer["offer_updated"]
+    assert offer["terms"] == {
+        **original["terms"],
+        "course": "COMP 210",
+        "instructors": [{"name": "Ina Instructor", "email": "ina@example.edu"}],
+    }
+    for key in ("offer_id", "version", "deadline", "status"):
+        assert offer[key] == original[key]
+    notice = request_as("Maya", "GET", "profile").json()["pending_ta_offers"][0]
+    assert notice["course"] == "COMP 210"
+    assert request_as("Cole", "GET", "hiring/assignments/1").json()["items"] == []
+    assert request_as("Cole", "GET", assignment + "/history").status_code == 403
+    assert (
+        request_as("Ina", "GET", "hiring/assignments/2").json()["items"][0]["id"]
+        == row_id
+    )
+    event = request_as("Ina", "GET", assignment + "/history").json()["events"][-1]
+    assert (event["action"], event["actor"], event["details"]) == (
+        "Reassign Course",
+        "Cece Coordinator",
+        {"previous_course": "COMP 211", "new_course": "COMP 210"},
+    )
+    decision = f"hiring/offers/{offer['offer_id']}/decision"
+    accept = {
+        "command_key": str(uuid4()),
+        "revision": original["revision"],
+        "decision": "Accept",
+    }
+    assert request_as("Maya", "PUT", decision, json=accept).status_code == 409
+    signed = request_as(
+        "Maya", "PUT", decision, json={**accept, "revision": offer["revision"]}
+    ).json()
+    assert signed["terms"] == offer["terms"]
+    queue = "hiring/hr/changes?term_id=27S"
+    counts = "hiring/hr/27S/work-counts"
+    assert request_as("Tatyana", "GET", counts).json() == {
+        "appointments": 1,
+        "payroll_changes": 0,
+    }
+    assert request_as("Tatyana", "GET", queue).json()["items"] == []
+
+    # A payroll field edit is HR work even when HR has not explicitly recorded a start.
+    edited = request_as(
+        "Tatyana",
+        "PATCH",
+        assignment + "/onboarding",
+        json={
+            "command_key": str(uuid4()),
+            "revision": signed["revision"],
+            "epar": "SYNTHETIC-7",
+        },
+    ).json()
+    second_move = {
+        **move,
+        "command_key": str(uuid4()),
+        "revision": edited["revision"],
+        "course_site_id": 3,
+    }
+    moved = request_as("Cece", "POST", actions, json=second_move).json()
+    assert request_as("Cece", "POST", actions, json=second_move).json() == moved
+    current = request_as("Maya", "GET", mine).json()[0]
+    assert current["terms"]["course"] == "COMP 301" and current["actions"] == []
+    assert current["receipts"][0]["terms"] == signed["terms"]
+    (case,) = request_as("Tatyana", "GET", queue).json()["items"]
+    assert case["id"] == moved["case_id"] and case["epar"] == "SYNTHETIC-7"
+    case_path = f"hiring/hr/changes/{case['id']}/actions"
+
+    def case_action(actor: str, action: str, **fields: str) -> httpx.Response:
+        return request_as(
+            actor,
+            "POST",
+            case_path,
+            json={
+                "action": action,
+                "command_key": str(uuid4()),
+                "revision": case["case_revision"],
+                **fields,
+            },
+        )
+
+    assert case_action("Cece", "Claim").status_code == 403
+    assert case_action("Tatyana", "Acknowledge course change").status_code == 403
+    assert case_action("Tatyana", "Claim").status_code == 200
+    assert request_as("Tatyana", "GET", counts).json() == {
+        "appointments": 1,
+        "payroll_changes": 1,
+    }
+    assert case_action("Ashleigh", "Claim").status_code == 409
+    assert case_action("Ashleigh", "Acknowledge course change").status_code == 403
+    assert case_action("Tatyana", "Mark as Processed").status_code == 409
+    assert (
+        case_action("Ashleigh", "Take over", evidence="Covering payroll").status_code
+        == 200
+    )
+    assert case_action("Tatyana", "Acknowledge course change").status_code == 403
+    assert case_action("Ashleigh", "Acknowledge course change").status_code == 200
+    assert request_as("Tatyana", "GET", counts).json() == {
+        "appointments": 1,
+        "payroll_changes": 0,
+    }
+    assert request_as("Tatyana", "GET", queue).json()["items"] == []
+    (resolved,) = request_as("Cece", "GET", queue + "&status=Resolved").json()["items"]
+    assert resolved["owner"] == "Ashleigh Payroll" and resolved["resolved_at"]
+    trail = request_as("Cece", "GET", assignment + "/history").json()["events"]
+    assert [event["action"] for event in trail[-4:]] == [
+        "Reassign Course",
+        "Claim",
+        "Take over",
+        "Acknowledge course change",
+    ]
 
 
 def test_automatic_assignment_only_allows_coordinators_and_runs_current_selections(

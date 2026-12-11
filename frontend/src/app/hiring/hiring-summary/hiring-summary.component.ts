@@ -23,6 +23,10 @@ import {
 } from '../hiring.models';
 import { PageEvent } from '@angular/material/paginator';
 import {
+  HRWorkCounts,
+  OfferWorkflowService
+} from '../offers/offer-workflow.service';
+import {
   appointmentParams,
   readAppointmentQuery,
   sameAppointmentQuery
@@ -72,6 +76,27 @@ export class HiringSummaryComponent {
   public selectedTerm = computed(() => {
     return this.terms.find((term) => term.id === this.selectedTermId())!;
   });
+
+  private workflow = inject(OfferWorkflowService);
+  private countsRevision = signal(0);
+  protected counts = signal<HRWorkCounts | null>(null);
+  private readonly loadCounts = effect((onCleanup) => {
+    const term = this.selectedTerm();
+    this.payrollTab();
+    this.countsRevision();
+    this.counts.set(null);
+    if (term?.hiring_offers_enabled && this.canManageHr()) {
+      const request = this.workflow.workCounts(term.id).subscribe({
+        next: (counts) => this.counts.set(counts),
+        error: () => this.counts.set(null)
+      });
+      onCleanup(() => request.unsubscribe());
+    }
+  });
+
+  protected refreshCounts(): void {
+    this.countsRevision.update((n) => n + 1);
+  }
 
   /** Effect that updates the hiring data when the selected term changes. */
   selectedTermEffect = effect(() => {

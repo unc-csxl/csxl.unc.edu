@@ -1089,7 +1089,7 @@ story(
       hr,
       'Tatyana · HR',
       'Process the February 4 payroll change',
-      'Tatyana reviews the previous and updated levels, changes the university payroll record, and selects Mark as Processed.',
+      'Tatyana claims the change, updates the university payroll record for the new level, and selects Mark as Processed.',
       item
     );
     await processLevelChange(hr, caseId);

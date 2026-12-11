@@ -1,6 +1,7 @@
 """Payroll instructions outlive the appointment and require a named HR disposition."""
 
 from datetime import datetime, timedelta
+from typing import Literal
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import JsonValue
@@ -23,6 +24,11 @@ from .offer_records import EASTERN, require
 
 
 LEVEL_CHANGE = "Hiring level change"
+COURSE_CHANGE = "Course reassignment"
+COMPLETION_ACTIONS = {
+    LEVEL_CHANGE: "Mark as Processed",
+    COURSE_CHANGE: "Acknowledge course change",
+}
 
 
 class PayrollChanges:
@@ -56,22 +62,52 @@ class PayrollChanges:
             credit=level.course_credit,
         )
 
-    def level_change(
+    def work_started(self, row: Assignment) -> bool:
+        """Check for HR work recorded against this paid appointment, including earlier workflows."""
+        if (
+            row.hr_started_at
+            or row.position_number
+            or row.epar
+            or row.notes
+            or row.status == records.Status.COMPLETED
+        ):
+            return True
+        # Payroll edits, claims and shared I-9 milestones can predate an explicit HR start.
+        work = select(HiringEventEntity.id).where(
+            HiringEventEntity.assignment_id == row.id,
+            (
+                HiringEventEntity.action.in_(
+                    {
+                        *records.PAID_ACTIONS,
+                        "Edit onboarding",
+                        "Await term I-9",
+                        "Complete from term I-9",
+                    }
+                )
+                | HiringEventEntity.request["target"].as_string().startswith("case/")
+            ),
+        )
+        return bool(self.db.scalar(select(work.exists())))
+
+    def appointment_change(
         self,
         row: Assignment,
         event: HiringEventEntity,
         updated: schema.OfferTerms,
         at: datetime,
+        kind: Literal["Hiring level change", "Course reassignment"],
     ) -> schema.CommandDetails:
-        """Open a payroll instruction tied to the event that changed the accepted hiring level."""
+        """Open an unclaimed instruction with the terms in effect at the time of the change."""
         today = at.astimezone(EASTERN).date()
         self.db.flush()
         effective_on = max(today, row.term.start.date())
         case = Change(
             assignment_id=row.id,
             triggering_event_id=event.id,
-            kind=LEVEL_CHANGE,
-            instruction="Update payroll",
+            kind=kind,
+            instruction="Update payroll"
+            if kind == LEVEL_CHANGE
+            else "Acknowledge course change",
             status="Open",
             revision=1,
             reported_on=today,
@@ -152,7 +188,7 @@ class PayrollChanges:
             )
             if (
                 case is None
-                or case.kind == LEVEL_CHANGE
+                or case.kind in COMPLETION_ACTIONS
                 or case.assignment_id != row.id
                 or case.revision != cmd.case_revision
             ):
@@ -248,27 +284,13 @@ class PayrollChanges:
             "The case has changed. Reload it.",
         )
         previous = self.snapshot(case)
-        require(
-            (case.kind == LEVEL_CHANGE) == (cmd.action == "Mark as Processed"),
-            "Choose the payroll action for this type of change.",
-        )
-        if cmd.action == "Mark as Processed":
-            earlier = self.db.scalar(
-                select(Change.id)
-                .where(
-                    Change.assignment_id == row.id,
-                    Change.kind == LEVEL_CHANGE,
-                    Change.id < case.id,
-                    Change.status != "Resolved",
-                )
-                .limit(1)
-            )
+        if cmd.action not in {"Claim", "Take over"}:
             require(
-                earlier is None,
-                "Process the earlier hiring level change for this appointment first.",
+                case.owner_id == actor.id and case.status == "Acknowledged",
+                "Only the current HR owner can do that. Claim the case first.",
+                403,
             )
-            case.status, case.owner_id = "Resolved", actor.id
-        elif cmd.action == "Claim":
+        if cmd.action == "Claim":
             require(case.status == "Open", "This case has already been claimed.")
             case.owner_id, case.status = actor.id, "Acknowledged"
         elif cmd.action == "Take over":
@@ -279,20 +301,31 @@ class PayrollChanges:
                 "A takeover requires another owner's case and a reason.",
             )
             case.owner_id = actor.id
+        elif cmd.action == "Set follow-up":
+            require(cmd.follow_up_on, "Enter a follow-up date.", 422)
         else:
             require(
-                case.owner_id == actor.id and case.status == "Acknowledged",
-                "Only the current HR owner can do that.",
-                403,
+                cmd.action == COMPLETION_ACTIONS.get(case.kind, "Resolve"),
+                "Choose the payroll action for this type of change.",
             )
-            if cmd.action == "Resolve":
+            if cmd.action == "Mark as Processed":
+                earlier = select(Change.id).where(
+                    Change.assignment_id == row.id,
+                    Change.kind == LEVEL_CHANGE,
+                    Change.id < case.id,
+                    Change.status != "Resolved",
+                )
+                require(
+                    not self.db.scalar(select(earlier.exists())),
+                    "Process the earlier hiring level change for this appointment first.",
+                )
+            elif cmd.action == "Resolve":
                 require(
                     case.instruction != "Review only" and cmd.evidence,
                     "Record an authorized payroll outcome or explain why no action was needed.",
                 )
-                case.status, case.outcome = "Resolved", cmd.evidence
-            else:
-                require(cmd.follow_up_on, "Enter a follow-up date.", 422)
+                case.outcome = cmd.evidence
+            case.status = "Resolved"
         if cmd.follow_up_on:
             case.follow_up_on = cmd.follow_up_on
         mutation.log(
@@ -325,7 +358,7 @@ class PayrollChanges:
             .where(
                 Assignment.term_id == term,
                 HiringEventEntity.action.in_(
-                    ["Claim", "Take over", "Resolve", "Mark as Processed"]
+                    ["Claim", "Take over", "Resolve", *COMPLETION_ACTIONS.values()]
                 ),
             )
             .order_by(HiringEventEntity.id)
@@ -334,7 +367,7 @@ class PayrollChanges:
             key = (event.details.get("case_id"), event.details.get("case_revision"))
             times.setdefault(key, {})[
                 "resolved_at"
-                if event.action in {"Resolve", "Mark as Processed"}
+                if event.action in {"Resolve", *COMPLETION_ACTIONS.values()}
                 else "acknowledged_at"
             ] = event.recorded_at
         for case, row, trigger in self.db.execute(query):

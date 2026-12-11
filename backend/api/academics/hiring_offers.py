@@ -41,6 +41,7 @@ from backend.services.academics.hiring import HiringService
 from backend.services.academics.offer_workflow import OfferWorkflow
 from backend.services.academics.offer_mutation import Mutation
 from backend.services.academics import offer_records as records
+from backend.services.academics import hr_appointments
 from backend.services.academics.offer_records import require
 
 api = APIRouter(prefix="/api/hiring", tags=["Hiring"])
@@ -420,17 +421,17 @@ def history(
                 )
                 if details.get(key) is not None
             }
-            if event.action == "Change Hiring Level":
-                for source, field in (
-                    ("before_terms", "previous_level"),
-                    ("updated_terms", "new_level"),
-                ):
-                    snapshot = event.details.get(source)
-                    details[field] = (
-                        snapshot.get("level") if isinstance(snapshot, dict) else None
-                    )
         elif not hr:
             details.pop("notes", None)
+        if event.action in {"Change Hiring Level", "Reassign Course"}:
+            field = "course" if event.action == "Reassign Course" else "level"
+            for source, prefix in (
+                ("before_terms", "previous"),
+                ("updated_terms", "new"),
+            ):
+                snapshot = event.details.get(source)
+                if isinstance(snapshot, dict):
+                    details[f"{prefix}_{field}"] = snapshot.get(field)
         history.append(
             schema.HistoryEvent(
                 id=event.id,
@@ -497,6 +498,16 @@ def history(
         cleared_to_start=summary["cleared_to_start"],
         ends_on=row.ends_on,
     )
+
+
+@api.get("/hr/{term_id}/work-counts")
+def hr_work_counts(
+    term_id: str,
+    subject: User = Depends(registered_user),
+    flow: OfferWorkflow = Depends(),
+) -> schema.HRWorkCounts:
+    """Return term-wide outstanding counts for the HR onboarding tabs."""
+    return hr_appointments.work_counts(flow, subject, term_id)
 
 
 @api.get("/hr/changes")

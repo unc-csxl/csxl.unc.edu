@@ -25,7 +25,7 @@ class Mutation:
         self.session, self.actor = session, actor
         self.key = str(command.command_key)
         payload = command.model_dump(mode="json")
-        for key in ("first_work_on", "section2_due_on"):
+        for key in ("first_work_on", "section2_due_on", "course_site_id"):
             if key not in command.model_fields_set:
                 payload.pop(key, None)
         if target.startswith("onboarding/"):

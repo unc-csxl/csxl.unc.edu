@@ -31,6 +31,8 @@
         ><hiring-hr-appointments
           [termId]="selectedTermId()!"
           [view]="appointmentQuery()"
+          [active]="!canManageHr() || !payrollTab()"
+          (changed)="refreshCounts()"
       /></ng-template>
       @if (canManageHr()) {
         <mat-tab-group
@@ -40,14 +42,46 @@
           aria-label="HR onboarding"
           [selectedIndex]="payrollTab() ? 1 : 0"
           (selectedIndexChange)="selectTab($event)">
-          <mat-tab label="Appointments"
-            ><ng-container *ngTemplateOutlet="appointments"
-          /></mat-tab>
-          <mat-tab label="Payroll changes">
+          @let totals = counts();
+          <mat-tab
+            [aria-label]="
+              totals
+                ? 'Appointments, ' + totals.appointments + ' awaiting hire'
+                : 'Appointments'
+            ">
+            <ng-template mat-tab-label>
+              <span
+                class="tab-badge"
+                [matBadge]="totals?.appointments"
+                [matBadgeHidden]="!totals"
+                [matBadgeOverlap]="false"
+                matBadgeDescription="Paid appointments awaiting hire"
+                >Appointments</span
+              >
+            </ng-template>
+            <ng-container *ngTemplateOutlet="appointments" />
+          </mat-tab>
+          <mat-tab
+            [aria-label]="
+              totals
+                ? 'Payroll changes, ' + totals.payroll_changes + ' unresolved'
+                : 'Payroll changes'
+            ">
+            <ng-template mat-tab-label>
+              <span
+                class="tab-badge"
+                [matBadge]="totals?.payroll_changes"
+                [matBadgeHidden]="!totals"
+                [matBadgeOverlap]="false"
+                matBadgeDescription="Unresolved payroll changes"
+                >Payroll changes</span
+              >
+            </ng-template>
             <ng-template matTabContent
               ><hiring-change-queue
                 [termId]="selectedTermId()!"
                 [showResolved]="queryParams().get('resolved') === 'true'"
+                (changed)="refreshCounts()"
                 (showResolvedChange)="selectResolved($event)"
             /></ng-template>
           </mat-tab>

@@ -165,6 +165,11 @@ export interface HiringAdminOverview {
   sites: HiringCourseSiteOverview[];
 }
 
+export interface HiringCourseOption {
+  id: number;
+  label: string;
+}
+
 export interface HiringAdminCourseOverview {
   assignments: HiringAssignmentOverview[];
   reviews: ApplicationReviewOverview[];

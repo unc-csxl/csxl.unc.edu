@@ -8,7 +8,9 @@
     <h3 mat-card-title #title tabindex="-1" [id]="'offer-title-' + row.id">
       <span class="title-large">{{
         row.status === 'Student Accepted'
-          ? 'You accepted the ' + row.terms.course + ' offer'
+          ? currentReceipt && currentReceipt.terms.course !== row.terms.course
+            ? 'Your TA appointment for ' + row.terms.course
+            : 'You accepted the ' + row.terms.course + ' offer'
           : row.status === 'Offer Open'
             ? 'Teaching assistant offer for ' + row.terms.course
             : row.terms.course
@@ -145,20 +147,29 @@
       }
     </dl>
     @if (currentReceipt; as receipt) {
-      @if (
-        receipt.decision === 'Accept' &&
-        receipt.terms.level_id !== row.terms.level_id
-      ) {
+      @let courseChanged = receipt.terms.course !== row.terms.course;
+      @let levelChanged = receipt.terms.level_id !== row.terms.level_id;
+      @if (receipt.decision === 'Accept' && (courseChanged || levelChanged)) {
         <section class="next-step">
-          <h4>
-            Your appointment has been updated from
-            {{ receipt.terms.level }} to {{ row.terms.level }}.
-          </h4>
+          @if (courseChanged) {
+            <h4>
+              Your course assignment changed from {{ receipt.terms.course }} to
+              {{ row.terms.course }}.
+            </h4>
+            <p>Your original acceptance carries over.</p>
+          }
+          @if (levelChanged) {
+            <h4>
+              Your appointment has been updated from
+              {{ receipt.terms.level }} to {{ row.terms.level }}.
+            </h4>
+          }
         </section>
         <details class="previous">
           <summary>Original acceptance · {{ receipt.terms.level }}</summary>
           <p>
-            {{ receipt.at | date: 'medium' }} · {{ receipt.terms.level }} ·
+            {{ receipt.at | date: 'medium' }} · {{ receipt.terms.course }} ·
+            {{ receipt.terms.level }} ·
             {{
               receipt.terms.credit
                 ? 'COMP 227 course credit'

@@ -1077,6 +1077,19 @@ def test_paid_level_change_preserves_decision_and_onboarding(
     paid = CaseAction(
         action="Mark as Processed", revision=case["case_revision"], command_key=uuid4()
     )
+    with pytest.raises(HTTPException) as unclaimed:
+        change_action(case["id"], paid, user(flow, 3), flow)
+    assert unclaimed.value.status_code == 403
+    flow.db.rollback()
+    claim = CaseAction(
+        action="Claim", revision=case["case_revision"], command_key=uuid4()
+    )
+    claimed = change_action(case["id"], claim, user(flow, 3), flow)
+    assert change_action(case["id"], claim, user(flow, 3), flow) == claimed
+    with pytest.raises(HTTPException) as other_owner:
+        change_action(case["id"], paid, user(flow, 4), flow)
+    assert other_owner.value.status_code == 403
+    flow.db.rollback()
     processed = change_action(case["id"], paid, user(flow, 3), flow)
     assert change_action(case["id"], paid, user(flow, 3), flow) == processed
     case = flow.payroll.list("27S", START)[0]
@@ -1120,9 +1133,16 @@ def test_multiple_level_changes_must_be_processed_in_order(
         command(flow, id, "Change Hiring Level", terms={"level_id": 1}),
     )
     assert "case_id" in first and "case_id" in second
+    for case_id, owner_id in ((first["case_id"], 3), (second["case_id"], 4)):
+        change_action(
+            case_id,
+            CaseAction(command_key=uuid4(), action="Claim", revision=1),
+            user(flow, owner_id),
+            flow,
+        )
     process = CaseAction(command_key=uuid4(), action="Mark as Processed", revision=1)
     with pytest.raises(HTTPException) as out_of_order:
-        change_action(second["case_id"], process, user(flow, 3), flow)
+        change_action(second["case_id"], process, user(flow, 4), flow)
     assert out_of_order.value.status_code == 409
     flow.db.rollback()
     change_action(
@@ -1161,6 +1181,150 @@ def test_acceptance_starts_onboarding_for_the_current_open_offer_terms(
         receipt = answer(flow, id)
         assert (receipt.get("status"), receipt["terms"]["level_id"]) == (status, new)
     assert not flow.db.scalar(select(HRChangeEntity.id))
+
+
+@pytest.mark.parametrize(
+    ("level", "hr_action", "needs_payroll"),
+    [
+        (1, None, False),
+        (1, "Record HR start", True),
+        (1, "Initiate I-9", True),
+        (1, "Complete paid hiring", True),
+        (3, "Finalize credit", False),
+    ],
+)
+def test_course_reassignment_preserves_accepted_terms_and_hiring_progress(
+    flow: OfferWorkflow, level: int, hr_action: str | None, needs_payroll: bool
+) -> None:
+    row_id = issue(flow, level=level)
+    receipt = answer(flow, row_id)
+    if hr_action:
+        actor = user(flow, 1 if hr_action == "Finalize credit" else 3)
+        flow.act(
+            actor,
+            row_id,
+            command(
+                flow,
+                row_id,
+                hr_action,
+                occurred_at=START,
+                confirmed=True,
+                evidence="Confirmed",
+            ),
+        )
+    row = flow.db.get_one(HiringAssignmentEntity, row_id)
+    prior = (
+        row.status,
+        row.hr_started_at,
+        row.i9_record_id,
+        row.hiring_level_id,
+        row.ends_on,
+    )
+    move = command(flow, row_id, "Reassign Course", course_site_id=2)
+    result = flow.act(user(flow, 1), row_id, move)
+    assert flow.act(user(flow, 1), row_id, move) == result
+    assert ("case_id" in result) == needs_payroll
+    cases = flow.payroll.list("27S", START)
+    assert len(cases) == int(needs_payroll)
+    if cases:
+        assert (cases[0]["kind"], cases[0]["case_status"], cases[0]["owner_id"]) == (
+            "Course reassignment",
+            "Open",
+            None,
+        )
+        assert (
+            cases[0]["before_terms"]["course"],
+            cases[0]["proposed_terms"]["course"],
+        ) == ("COMP 211", "COMP 210")
+    assert row.course_site_id == 2
+    assert (
+        row.status,
+        row.hr_started_at,
+        row.i9_record_id,
+        row.hiring_level_id,
+        row.ends_on,
+    ) == prior
+    assert len(row.offers) == 1
+    assert (
+        answer(flow, row_id)["terms"]
+        == row.offers[0].decision_terms
+        == receipt["terms"]
+    )
+
+
+def test_hr_work_counts_only_active_paid_hires_and_unresolved_cases(
+    flow: OfferWorkflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.services.academics.hr_appointments import work_counts
+
+    lead, hr = user(flow, 1), user(flow, 3)
+    create(flow)
+    issue(flow)
+    answer(flow, issue(flow, level=3))
+    declined = issue(flow, student=8)
+    answer(flow, declined, "Decline")
+    assert work_counts(flow, hr, "27S") == {"appointments": 0, "payroll_changes": 0}
+    paid = issue(flow)
+    answer(flow, paid)
+    ongoing = issue(flow, site=2)
+    answer(flow, ongoing)
+    flow.act(hr, paid, command(flow, paid, "Confirm existing I-9", confirmed=True))
+    flow.act(hr, paid, command(flow, paid, "Complete paid hiring"))
+    assert work_counts(flow, hr, "27S") == {"appointments": 1, "payroll_changes": 0}
+    today = START.astimezone(offer_records.EASTERN).date()
+    flow.act(
+        lead,
+        ongoing,
+        command(
+            flow,
+            ongoing,
+            "Report resignation",
+            reported_on=today,
+            last_working_on=today,
+            evidence="Written notice",
+        ),
+    )
+    assert work_counts(flow, hr, "27S") == {"appointments": 1, "payroll_changes": 1}
+    monkeypatch.setattr(offer_records, "now", lambda: START + timedelta(days=1))
+    assert work_counts(flow, hr, "27S") == {"appointments": 0, "payroll_changes": 1}
+
+
+def test_reassignment_counts_hr_work_on_the_specific_appointment(
+    flow: OfferWorkflow,
+) -> None:
+    from backend.api.academics.hiring_offers import change_action
+
+    lead, hr = user(flow, 1), user(flow, 3)
+    first, peer = issue(flow), issue(flow, site=2)
+    answer(flow, first)
+    answer(flow, peer)
+    flow.act(hr, first, command(flow, first, "Initiate I-9"))
+    # The invitation was recorded by HR against both accepted appointments.
+    assert "case_id" in flow.act(
+        lead, peer, command(flow, peer, "Reassign Course", course_site_id=3)
+    )
+    later = issue(flow, site=4)
+    answer(flow, later)
+    # This student's later acceptance automatically joins the existing term I-9.
+    assert "case_id" not in flow.act(
+        lead, later, command(flow, later, "Reassign Course", course_site_id=5)
+    )
+    level = flow.act(
+        lead, later, command(flow, later, "Change Hiring Level", terms={"level_id": 2})
+    )
+    assert "case_id" in level
+    assert "case_id" not in flow.act(
+        lead, later, command(flow, later, "Reassign Course", course_site_id=6)
+    )
+    change_action(
+        level["case_id"],
+        CaseAction(action="Claim", revision=1, command_key=uuid4()),
+        hr,
+        flow,
+    )
+    assert "case_id" in flow.act(
+        lead, later, command(flow, later, "Reassign Course", course_site_id=7)
+    )
 
 
 def test_level_changes_stay_in_the_awarded_track_and_active_catalog(

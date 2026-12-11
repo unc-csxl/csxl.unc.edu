@@ -44,7 +44,7 @@ from . import offer_records as records
 from . import automatic_assignment
 from .offer_records import Status, HIRED, PAID_ACTIONS, require, current_offer
 from .offer_mutation import Mutation
-from .payroll_changes import PayrollChanges
+from .payroll_changes import COURSE_CHANGE, LEVEL_CHANGE, PayrollChanges
 from .term import lock_hiring_term
 
 
@@ -524,12 +524,7 @@ class OfferWorkflow:
         """Snapshot the offered terms and record the release on this appointment's timeline."""
         before = row.status.value
         snapshot = records.draft_terms(row)
-        require(
-            snapshot["instructors"]
-            and all(i["email"] for i in snapshot["instructors"]),
-            f"Assign an instructor with a contact email to {snapshot['course']} before issuing the offer.",
-            422,
-        )
+        records.require_instructor_contact(snapshot)
         row.offer_version += 1
         row.status = Status.SENT
         offer = Offer(
@@ -578,7 +573,46 @@ class OfferWorkflow:
             updated_terms=updated,
         )
         if row.status in HIRED and not updated["credit"]:
-            return self.payroll.level_change(row, event, updated, at)
+            return self.payroll.appointment_change(
+                row, event, updated, at, LEVEL_CHANGE
+            )
+        return {}
+
+    def reassign_course(
+        self, row: Assignment, site_id: int, mutation: Mutation, at: datetime
+    ) -> schema.CommandDetails:
+        """Move the issued appointment and notify payroll if HR has worked on it."""
+        site = self.get(CourseSiteEntity, site_id)
+        require(site.term_id == row.term_id, "Choose a course in the same term.", 422)
+        require(site.id != row.course_site_id, "Choose a different course.", 422)
+        destination = records.course_terms(site)
+        records.require_instructor_contact(destination)
+        before = records.terms(row)
+        updated: schema.OfferTerms = {**before, **destination}
+        previous_site_id = row.course_site_id
+        previous_review_id = row.application_review_id
+        row.course_site = site
+        # The source instructor's review belongs to the previous course.
+        row.application_review_id = None
+        records.issued_offer(row).updated_terms = updated
+        event = mutation.log(
+            row,
+            "Reassign Course",
+            row.status.value,
+            previous_course_site_id=previous_site_id,
+            new_course_site_id=site.id,
+            previous_application_review_id=previous_review_id,
+            before_terms=before,
+            updated_terms=updated,
+        )
+        if (
+            row.status in HIRED
+            and not updated["credit"]
+            and self.payroll.work_started(row)
+        ):
+            return self.payroll.appointment_change(
+                row, event, updated, at, COURSE_CHANGE
+            )
         return {}
 
     def act(self, actor: User, row_id: int, cmd: Action) -> schema.CommandResult:
@@ -657,6 +691,8 @@ class OfferWorkflow:
         extra: schema.CommandDetails = {}
         if cmd.action == "Change Hiring Level":
             extra = self.change_level(row, cmd, mutation, at)
+        elif cmd.course_site_id is not None:
+            extra = self.reassign_course(row, cmd.course_site_id, mutation, at)
         elif cmd.action in ("Send", "Extend", "Reopen"):
             if cmd.deadline is None or cmd.deadline <= at:
                 raise HTTPException(422, "Choose a future response deadline.")

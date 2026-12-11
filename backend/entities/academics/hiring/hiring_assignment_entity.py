@@ -23,7 +23,7 @@ from ....models.academics.hiring.hiring_assignment import (
 )
 
 if TYPE_CHECKING:
-    from backend.entities.academics.term_entity import TermEntity
+    from backend.entities.academics import TermEntity
     from backend.entities.office_hours.course_site_entity import CourseSiteEntity
     from backend.entities.user_entity import UserEntity
     from .hiring_level_entity import HiringLevelEntity
@@ -88,7 +88,7 @@ class HiringAssignmentEntity(EntityBase):
 
     # Optional ID for an application review.
     # NOTE: This defines a one-to-many relationship between the user and assignments tables.
-    application_review_id: Mapped[int] = mapped_column(
+    application_review_id: Mapped[int | None] = mapped_column(
         ForeignKey("academics__hiring__application_review.id"), nullable=True
     )
 

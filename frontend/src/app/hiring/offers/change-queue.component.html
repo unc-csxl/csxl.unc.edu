@@ -18,30 +18,30 @@
         class="case"
         [attr.data-case]="c.id"
         [attr.aria-label]="c.kind + ' for ' + c.terms.student">
+        @let levelChange = c.kind === 'Hiring level change';
+        @let courseChange = c.kind === 'Course reassignment';
         <header>
           <div>
             <h3>
               <span class="title-medium"
-                >{{ c.terms.student }} · {{ c.terms.course }}</span
+                >{{ c.terms.student }} ·
+                {{
+                  c.proposed_terms.course ||
+                    c.before_terms.course ||
+                    c.terms.course
+                }}</span
               >
             </h3>
             <p>
               {{ c.kind }}
-              @if (c.kind !== 'Hiring level change') {
-                · Case {{ c.id }}
-              }
+              · Case {{ c.id }}
             </p>
           </div>
-          @let status =
-            c.kind === 'Hiring level change'
-              ? c.case_status === 'Resolved'
-                ? 'Processed'
-                : 'Needs processing'
-              : c.case_status;
+          @let status = statusLabel(c);
           <span class="status" [attr.data-state]="status">{{ status }}</span>
         </header>
-        @if (c.kind === 'Hiring level change') {
-          <dl class="case-fields">
+        <dl class="case-fields">
+          @if (levelChange) {
             <div>
               <dt>Previous hiring level</dt>
               <dd>
@@ -58,65 +58,62 @@
                 }})
               </dd>
             </div>
+          } @else if (courseChange) {
+            <div>
+              <dt>Previous course</dt>
+              <dd>{{ c.before_terms.course }}</dd>
+            </div>
+            <div>
+              <dt>New course</dt>
+              <dd>{{ c.proposed_terms.course }}</dd>
+            </div>
+          } @else {
+            <div>
+              <dt>Instruction</dt>
+              <dd>{{ c.instruction }}</dd>
+            </div>
+          }
+          <div>
+            <dt>Case owner</dt>
+            <dd>{{ c.owner || 'Unclaimed' }}</dd>
+          </div>
+          @if (c.case_status === 'Open' || c.follow_up_on) {
+            <div>
+              <dt>{{ c.follow_up_on ? 'Follow up' : 'Claim due' }}</dt>
+              <dd>
+                {{ c.follow_up_on || c.claim_due_on | date: 'mediumDate' }}
+                @if (c.overdue) {
+                  <strong class="overdue">Overdue</strong>
+                }
+              </dd>
+            </div>
+          }
+          @if (c.last_working_on) {
+            <div>
+              <dt>Last working day</dt>
+              <dd>{{ c.last_working_on | date: 'mediumDate' }}</dd>
+            </div>
+          }
+          @if (c.effective_on) {
             <div>
               <dt>Effective date</dt>
               <dd>{{ c.effective_on | date: 'mediumDate' }}</dd>
             </div>
-          </dl>
+          }
+        </dl>
+        @if (courseChange || levelChange) {
           <p class="case-details">
             Changed by {{ c.changed_by }} ·
             {{ c.opened_at | date: 'mediumDate' }}
           </p>
           @if (c.case_status === 'Resolved') {
             <p>
-              Processed by {{ c.owner }} ·
+              {{ courseChange ? 'Acknowledged' : 'Processed' }} by
+              {{ c.owner }} ·
               {{ c.resolved_at | date: 'mediumDate' }}
             </p>
-          } @else if (audience === 'hr' && queue.hr) {
-            @if (earlierChangePending(c)) {
-              <p>Process the earlier change for this appointment first.</p>
-            }
-            <button
-              mat-flat-button
-              [disabled]="busy || earlierChangePending(c)"
-              (click)="markProcessed(c)">
-              Mark as Processed
-            </button>
           }
         } @else {
-          <dl class="case-fields">
-            <div>
-              <dt>Instruction</dt>
-              <dd>{{ c.instruction }}</dd>
-            </div>
-            <div>
-              <dt>Case owner</dt>
-              <dd>{{ c.owner || 'Unclaimed' }}</dd>
-            </div>
-            @if (c.case_status === 'Open' || c.follow_up_on) {
-              <div>
-                <dt>{{ c.follow_up_on ? 'Follow up' : 'Claim due' }}</dt>
-                <dd>
-                  {{ c.follow_up_on || c.claim_due_on | date: 'mediumDate' }}
-                  @if (c.overdue) {
-                    <strong class="overdue">Overdue</strong>
-                  }
-                </dd>
-              </div>
-            }
-            @if (c.last_working_on) {
-              <div>
-                <dt>Last working day</dt>
-                <dd>{{ c.last_working_on | date: 'mediumDate' }}</dd>
-              </div>
-            }
-            @if (c.effective_on) {
-              <div>
-                <dt>Effective date</dt>
-                <dd>{{ c.effective_on | date: 'mediumDate' }}</dd>
-              </div>
-            }
-          </dl>
           <p>
             <strong>{{
               c.proposed_terms.level ? 'Requested change' : 'Appointment'
@@ -150,7 +147,7 @@
               }
               @if (c.acknowledged_at) {
                 <div>
-                  <dt>Acknowledged on</dt>
+                  <dt>Claimed on</dt>
                   <dd>{{ c.acknowledged_at | date: 'medium' }}</dd>
                 </div>
               }
@@ -200,85 +197,101 @@
             </dl>
             <p><strong>Evidence</strong> {{ c.evidence }}</p>
           </details>
-          @if (caseId !== c.id) {
-            <div class="buttons">
-              @for (a of choices(c); track a; let first = $first) {
-                @if (first) {
-                  <button mat-flat-button (click)="select(c, a)">
-                    {{ a }}
-                  </button>
-                } @else {
-                  <button mat-stroked-button (click)="select(c, a)">
-                    {{ a }}
-                  </button>
-                }
-              }
-            </div>
-          } @else {
-            <form (ngSubmit)="submit(c)" #f="ngForm">
-              <h4>{{ action }}</h4>
-              @if (action !== 'Claim' && action !== 'Set follow-up') {
-                <label
-                  >Evidence, reason or payroll outcome<textarea
-                    name="reference"
-                    [(ngModel)]="reference"
-                    required></textarea>
-                </label>
-              }
-              @if (action === 'Correct case' && c.kind === 'Terms change') {
-                <label
-                  >Corrected hiring level<select
-                    name="level"
-                    [(ngModel)]="levelId">
-                    <option [ngValue]="null">Keep proposed terms</option>
-                    @for (l of levels; track l.id) {
-                      <option [ngValue]="l.id">{{ l.title }}</option>
-                    }
-                  </select></label
-                >
-              }
-              @if (
-                action === 'Authorize end' ||
-                action === 'Correct case' ||
-                action === 'Set follow-up' ||
-                action === 'Claim'
-              ) {
-                <label
-                  >{{
-                    audience === 'hr'
-                      ? 'Next follow-up date'
-                      : c.kind === 'Resignation'
-                        ? 'Corrected last working day'
-                        : 'Effective date'
-                  }}<input
-                    type="date"
-                    name="date"
-                    [(ngModel)]="date"
-                    [required]="
-                      action !== 'Claim' &&
-                      !(action === 'Correct case' && levelId)
-                    "
-                /></label>
-              }
-              @if (action === 'Authorize end') {
-                <label class="check"
-                  ><input
-                    type="checkbox"
-                    name="release"
-                    [(ngModel)]="confirmed"
-                    required />I have the student's written release or
-                  documented administrative authority.</label
-                >
-              }
-              <div class="buttons">
-                <button mat-flat-button [disabled]="busy || f.invalid">
-                  Confirm {{ action }}</button
-                ><button mat-button type="button" (click)="caseId = 0">
-                  Cancel
-                </button>
-              </div>
-            </form>
+        }
+        @if (caseId !== c.id) {
+          @let needsEarlierChange = levelChange && earlierChangePending(c);
+          @if (
+            needsEarlierChange &&
+            c.owner_id === queue.actor_id &&
+            c.case_status === 'Acknowledged'
+          ) {
+            <p>
+              Process the earlier hiring level change for this appointment
+              first.
+            </p>
           }
+          <div class="buttons">
+            @for (a of choices(c); track a; let first = $first) {
+              @if (first) {
+                <button
+                  mat-flat-button
+                  [disabled]="
+                    busy || (a === 'Mark as Processed' && needsEarlierChange)
+                  "
+                  (click)="select(c, a)">
+                  {{ a }}
+                </button>
+              } @else {
+                <button mat-stroked-button (click)="select(c, a)">
+                  {{ a }}
+                </button>
+              }
+            }
+          </div>
+        } @else {
+          <form (ngSubmit)="submit(c)" #f="ngForm">
+            <h4>{{ action }}</h4>
+            @if (action !== 'Claim' && action !== 'Set follow-up') {
+              <label
+                >Evidence, reason or payroll outcome<textarea
+                  name="reference"
+                  [(ngModel)]="reference"
+                  required></textarea>
+              </label>
+            }
+            @if (action === 'Correct case' && c.kind === 'Terms change') {
+              <label
+                >Corrected hiring level<select
+                  name="level"
+                  [(ngModel)]="levelId">
+                  <option [ngValue]="null">Keep proposed terms</option>
+                  @for (l of levels; track l.id) {
+                    <option [ngValue]="l.id">{{ l.title }}</option>
+                  }
+                </select></label
+              >
+            }
+            @if (
+              action === 'Authorize end' ||
+              action === 'Correct case' ||
+              action === 'Set follow-up' ||
+              action === 'Claim'
+            ) {
+              <label
+                >{{
+                  audience === 'hr'
+                    ? 'Next follow-up date'
+                    : c.kind === 'Resignation'
+                      ? 'Corrected last working day'
+                      : 'Effective date'
+                }}<input
+                  type="date"
+                  name="date"
+                  [(ngModel)]="date"
+                  [required]="
+                    action !== 'Claim' &&
+                    !(action === 'Correct case' && levelId)
+                  "
+              /></label>
+            }
+            @if (action === 'Authorize end') {
+              <label class="check"
+                ><input
+                  type="checkbox"
+                  name="release"
+                  [(ngModel)]="confirmed"
+                  required />I have the student's written release or documented
+                administrative authority.</label
+              >
+            }
+            <div class="buttons">
+              <button mat-flat-button [disabled]="busy || f.invalid">
+                Confirm {{ action }}</button
+              ><button mat-button type="button" (click)="caseId = 0">
+                Cancel
+              </button>
+            </div>
+          </form>
         }
       </article>
     } @empty {

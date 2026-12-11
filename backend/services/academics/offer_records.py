@@ -7,11 +7,12 @@ from zoneinfo import ZoneInfo
 from typing import Literal, overload
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, Select, select
+from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.orm import Session
 
 from backend.entities import HiringAssignmentEntity as Assignment
 from backend.entities import HiringLevelEntity, IssuedOfferEntity, TermI9Entity
+from backend.entities.office_hours import CourseSiteEntity
 from backend.models.academics.hiring import offer_responses as schema
 from backend.models.academics.hiring.hiring_assignment import (
     HiringAssignmentStatus as Status,
@@ -55,6 +56,7 @@ INSTRUCTOR_HISTORY = {
     "Accept",
     "Decline",
     "Change Hiring Level",
+    "Reassign Course",
     "Record HR start",
     "Initiate I-9",
     "Await term I-9",
@@ -72,6 +74,7 @@ INSTRUCTOR_HISTORY = {
     "Resolve",
     "Set follow-up",
     "Mark as Processed",
+    "Acknowledge course change",
     "Report change",
     "Withdraw request",
 }
@@ -115,7 +118,10 @@ def pending_notices(session: Session, user_id: int | None) -> list[PendingTAOffe
         current_issued_offers(user_id)
         .with_only_columns(
             Assignment.id,
-            IssuedOfferEntity.terms["course"].as_string().label("course"),
+            func.coalesce(
+                IssuedOfferEntity.updated_terms["course"].as_string(),
+                IssuedOfferEntity.terms["course"].as_string(),
+            ).label("course"),
             IssuedOfferEntity.deadline,
         )
         .where(pending_offer(now()))
@@ -156,8 +162,8 @@ def level_terms(level: HiringLevelEntity) -> schema.LevelTerms:
     )
 
 
-def draft_terms(row: Assignment) -> schema.OfferTerms:
-    site = row.course_site
+def course_terms(site: CourseSiteEntity) -> schema.CourseTerms:
+    """Snapshot the course and instructor contacts for this course site."""
     instructors = {
         member.user.id: member.user
         for section in site.sections
@@ -167,13 +173,28 @@ def draft_terms(row: Assignment) -> schema.OfferTerms:
     courses = sorted(
         {f"{s.course.subject_code} {s.course.number}" for s in site.sections}
     )
-    return schema.OfferTerms(
-        student=row.user.full_name(),
+    return schema.CourseTerms(
         course=" / ".join(courses) or site.title,
         instructors=[
             schema.OfferContact(name=u.full_name(), email=u.email)
             for u in sorted(instructors.values(), key=lambda u: u.id)
         ],
+    )
+
+
+def require_instructor_contact(terms: schema.CourseTerms) -> None:
+    """Require reachable instructors when issuing or reassigning an offer."""
+    require(
+        terms["instructors"] and all(i["email"] for i in terms["instructors"]),
+        f"Assign an instructor with a contact email to {terms['course']} before issuing the offer.",
+        422,
+    )
+
+
+def draft_terms(row: Assignment) -> schema.OfferTerms:
+    return schema.OfferTerms(
+        student=row.user.full_name(),
+        **course_terms(row.course_site),
         **level_terms(row.hiring_level),
     )
 
@@ -200,13 +221,13 @@ def allowed(
         if status == Status.DRAFT:
             return ["Edit Draft", "Send", "Delete Draft"]
         if status == Status.SENT:
-            return ["Change Hiring Level", "Extend", "Withdraw"]
+            return ["Change Hiring Level", "Reassign Course", "Extend", "Withdraw"]
         if status in REOPENABLE:
             return ["Reopen"]
         if status in HIRED:
             if row.ends_on:
-                return ["Change Hiring Level"]
-            choices = ["Change Hiring Level", "Report resignation"]
+                return ["Change Hiring Level", "Reassign Course"]
+            choices = ["Change Hiring Level", "Reassign Course", "Report resignation"]
             if credit and status == Status.ACCEPTED:
                 choices.insert(0, "Finalize credit")
             return choices

@@ -5,6 +5,8 @@ import {
   EventEmitter,
   ViewChild,
   ElementRef,
+  input,
+  signal,
   inject
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -16,6 +18,8 @@ import { MatDialog } from '@angular/material/dialog';
 import { openAssignmentHistory } from './assignment-history.component';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { HiringCourseOption } from '../hiring.models';
 import {
   Placement,
   ChangeCase,
@@ -67,6 +71,8 @@ export class PlacementComponent {
   @ViewChild('editor') editor?: ElementRef<HTMLDialogElement>;
   @Input() defaultDeadline = '';
   @Input() levels: Level[] = [];
+  readonly courseOptions = input<HiringCourseOption[]>([]);
+  readonly destinationSiteId = signal<number | null>(null);
   @Input() levelChange?: ChangeCase;
   @Output() saved = new EventEmitter<void>();
   @Input() manage = false;
@@ -111,6 +117,7 @@ export class PlacementComponent {
   epar = '';
   notes = '';
   private dialogs = inject(MatDialog);
+  private snackBar = inject(MatSnackBar);
   error = '';
   busy = false;
   key = '';
@@ -174,6 +181,7 @@ export class PlacementComponent {
   get submitLabel() {
     if (this.choice === 'Complete paid hiring') return 'Confirm Student Hired';
     if (this.choice === 'Change Hiring Level') return 'Save Change';
+    if (this.choice === 'Reassign Course') return 'Reassign course';
     const label = this.actionLabel(this.choice);
     return label.startsWith('Confirm ') ? label : 'Confirm ' + label;
   }
@@ -215,6 +223,7 @@ export class PlacementComponent {
     this.reported = '';
     this.key = crypto.randomUUID();
     this.levelId = this.row.terms.level_id;
+    this.destinationSiteId.set(null);
     this.deadline = this.defaultDeadline
       ? localMinute(this.defaultDeadline, true)
       : '';
@@ -295,6 +304,9 @@ export class PlacementComponent {
             ? { deadline: toInstant(this.deadline, true) }
             : {}),
           ...(this.needsTerms ? { terms } : {}),
+          ...(a === 'Reassign Course'
+            ? { course_site_id: this.destinationSiteId() }
+            : {}),
           ...(this.evidence.trim() ? { evidence: this.evidence } : {}),
           ...(this.reported ? { reported_on: this.reported } : {}),
           ...(this.date ? { last_working_on: this.date } : {}),
@@ -302,6 +314,18 @@ export class PlacementComponent {
             ? { occurred_at: toInstant(this.started) }
             : {})
         });
+      if (a === 'Reassign Course') {
+        const destination = this.courseOptions().find(
+          (site) => site.id === this.destinationSiteId()
+        );
+        this.snackBar.open(
+          destination
+            ? `${r.terms.student} reassigned to ${destination.label}.`
+            : 'Course reassigned.',
+          'Dismiss',
+          { duration: 5000 }
+        );
+      }
       this.close();
       if (next) this.nextStudent.emit({ action: a, user: r.user_id });
       else this.saved.emit();

@@ -4,6 +4,7 @@ import {
   Input,
   OnChanges,
   OnDestroy,
+  output,
   QueryList,
   SimpleChanges,
   TemplateRef,
@@ -79,7 +80,9 @@ interface SaveResult {
   styleUrls: ['./offers.css', './hr-appointments.component.css']
 })
 export class HrAppointmentsComponent implements OnChanges, OnDestroy {
+  readonly changed = output<void>();
   @Input({ required: true }) termId = '';
+  @Input() active = true;
   @Input({ required: true }) view!: AppointmentQuery;
   @ViewChild('preview') preview!: ElementRef<HTMLDialogElement>;
   @ViewChildren(PlacementComponent) components!: QueryList<PlacementComponent>;
@@ -117,6 +120,10 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
   private nextStudent?: { action: string; user: number };
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (!changes['view'] && !changes['termId']) {
+      if (this.active) void this.load();
+      return;
+    }
     clearTimeout(this.timer);
     this.search = this.view.search;
     const previous: AppointmentQuery | undefined =
@@ -448,6 +455,7 @@ export class HrAppointmentsComponent implements OnChanges, OnDestroy {
     }
   }
   async saved(next?: { action: string; user: number }) {
+    this.changed.emit();
     this.selected.clear();
     this.nextStudent = next;
     await this.load();

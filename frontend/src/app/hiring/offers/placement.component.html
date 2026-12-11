@@ -372,6 +372,31 @@
               }
             </p>
           }
+          @if (choice === 'Reassign Course') {
+            <label
+              >Destination course
+              <select name="course" [(ngModel)]="destinationSiteId" required>
+                <option [ngValue]="null" disabled>Select a course</option>
+                @for (site of courseOptions(); track site.id) {
+                  @if (site.id !== row.course_site_id) {
+                    <option [ngValue]="site.id">{{ site.label }}</option>
+                  }
+                }
+              </select>
+            </label>
+            <p class="scope-note">
+              @if (row.status === 'Offer Open') {
+                The student can respond to the updated offer by the original
+                deadline.
+              } @else {
+                The student's acceptance carries over to the new course.
+                @if (!row.terms.credit) {
+                  If HR has started work on this appointment, HR will receive
+                  the change to acknowledge.
+                }
+              }
+            </p>
+          }
           @if (needsDeadline) {
             <label
               >Respond through (Eastern)<input

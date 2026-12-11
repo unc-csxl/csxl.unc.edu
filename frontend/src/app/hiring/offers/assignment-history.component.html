@@ -66,6 +66,7 @@
           <article>
             <strong>Offer {{ v.version }} · {{ v.terms.level }}</strong>
             <p>
+              {{ v.terms.course }} ·
               {{
                 v.terms.credit
                   ? 'Course credit'
@@ -79,7 +80,8 @@
             @if (v.decision_terms; as signed) {
               <p>
                 {{ v.decision === 'Accept' ? 'Accepted' : 'Declined' }}
-                {{ v.decided_at | date: 'mediumDate' }} · {{ signed.level }}
+                {{ v.decided_at | date: 'mediumDate' }} · {{ signed.course }} ·
+                {{ signed.level }}
               </p>
             }
           </article>

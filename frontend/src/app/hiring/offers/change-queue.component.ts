@@ -1,4 +1,12 @@
-import { Component, Input, effect, inject, input, model } from '@angular/core';
+import {
+  Component,
+  Input,
+  effect,
+  inject,
+  input,
+  model,
+  output
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -17,6 +25,7 @@ import {
   styleUrls: ['./offers.css', './change-queue.component.css']
 })
 export class ChangeQueueComponent {
+  readonly changed = output<void>();
   termId = input.required<string>();
   refresh = input(0);
   @Input() audience: 'lead' | 'hr' = 'hr';
@@ -65,7 +74,18 @@ export class ChangeQueueComponent {
         item.case_status !== 'Resolved'
     );
   }
-  async markProcessed(change: ChangeCase) {
+  statusLabel(change: ChangeCase): string {
+    if (change.case_status === 'Acknowledged') return 'Claimed';
+    if (change.case_status === 'Resolved') {
+      if (change.kind === 'Hiring level change') return 'Processed';
+      if (change.kind === 'Course reassignment') return 'Acknowledged';
+    }
+    return change.case_status;
+  }
+  async complete(
+    change: ChangeCase,
+    action: 'Mark as Processed' | 'Acknowledge course change'
+  ) {
     if (this.busy) return;
     this.busy = true;
     this.error = '';
@@ -74,13 +94,19 @@ export class ChangeQueueComponent {
       await this.api.write('POST', 'hr/changes/' + change.id + '/actions', {
         command_key: crypto.randomUUID(),
         revision: change.case_revision,
-        action: 'Mark as Processed'
+        action
       });
+      this.changed.emit();
+      const result =
+        action === 'Mark as Processed'
+          ? 'Payroll change processed'
+          : 'Course change acknowledged';
       this.processed =
-        'Payroll change processed for ' +
+        result +
+        ' for ' +
         change.terms.student +
         ' · ' +
-        change.terms.course +
+        change.proposed_terms.course +
         '.';
       await this.load();
     } catch (e) {
@@ -90,7 +116,14 @@ export class ChangeQueueComponent {
     }
   }
   choices(c: ChangeCase) {
+    const completion =
+      c.kind === 'Hiring level change'
+        ? 'Mark as Processed'
+        : c.kind === 'Course reassignment'
+          ? 'Acknowledge course change'
+          : null;
     if (this.audience === 'lead' && this.queue?.lead) {
+      if (completion) return [];
       return c.instruction === 'Review only'
         ? ['Authorize end', 'Withdraw request', 'Correct case']
         : ['Correct case'];
@@ -98,11 +131,16 @@ export class ChangeQueueComponent {
     if (!this.queue?.hr || c.case_status === 'Resolved') return [];
     if (c.case_status === 'Open') return ['Claim'];
     if (c.owner_id !== this.queue.actor_id) return ['Take over'];
+    if (completion) return [completion, 'Set follow-up'];
     return c.instruction === 'Review only'
       ? ['Set follow-up']
       : ['Set follow-up', 'Resolve'];
   }
   select(c: ChangeCase, a: string) {
+    if (a === 'Mark as Processed' || a === 'Acknowledge course change') {
+      void this.complete(c, a);
+      return;
+    }
     this.action = a;
     this.caseId = c.id;
     this.levelId = null;
@@ -158,6 +196,7 @@ export class ChangeQueueComponent {
           ...(this.date ? { follow_up_on: this.date } : {})
         });
       this.caseId = 0;
+      this.changed.emit();
       await this.load();
     } catch (e) {
       this.error = message(e);

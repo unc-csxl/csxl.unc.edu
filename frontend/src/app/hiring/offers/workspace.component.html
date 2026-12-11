@@ -250,6 +250,7 @@
                 [attr.aria-label]="group.label"
                 [row]="r"
                 [levels]="levels"
+                [courseOptions]="courseOptions()"
                 [levelChange]="latestLevelChanges.get(r.id)"
                 [defaultDeadline]="defaultDeadline"
                 (saved)="saved()"></tbody>

@@ -37,12 +37,14 @@ const labels: Record<string, string> = {
   'Record HR start': 'HR processing started',
   'Complete paid hiring': 'Hiring completed',
   'Change Hiring Level': 'Hiring level changed',
+  'Reassign Course': 'Course reassigned',
   'Edit onboarding': 'Onboarding details updated',
   'Finalize credit': 'Course enrollment confirmed',
   'Report resignation': 'Resignation reported',
   'Authorize end': 'Appointment end authorized',
   'Report change': 'Change reported',
   'Mark as Processed': 'Payroll change processed',
+  'Acknowledge course change': 'HR acknowledged the course change',
   Claim: 'HR processing claimed',
   'Take over': 'HR reviewer changed',
   Resolve: 'Payroll case resolved',
@@ -129,14 +131,13 @@ export class AssignmentHistoryComponent {
   }
   private facts(event: Entry) {
     const d = event.details;
-    const before =
-      d['previous_level'] ??
-      (d['before_terms'] as { level?: string } | undefined)?.level;
-    const after =
-      d['new_level'] ??
-      (d['updated_terms'] as { level?: string } | undefined)?.level;
     const facts: string[] = [];
-    if (before && after) facts.push(String(before) + ' → ' + String(after));
+    for (const field of ['course', 'level']) {
+      const before = d['previous_' + field];
+      const after = d['new_' + field];
+      if (typeof before === 'string' && typeof after === 'string')
+        facts.push(before + ' → ' + after);
+    }
     if (typeof d['deadline'] === 'string')
       facts.push('Respond by ' + deadlineLabel(d['deadline']));
     for (const [field, label] of Object.entries({

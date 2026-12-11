@@ -346,6 +346,7 @@ const confirmLabels = {
   Accept: 'Confirm acceptance',
   Decline: 'Confirm decline',
   'Change Hiring Level': 'Save Change',
+  'Reassign Course': 'Reassign course',
   'Confirm existing I-9': 'Confirm existing I-9',
   'Complete paid hiring': 'Confirm Student Hired'
 };
@@ -468,6 +469,8 @@ export async function caseAction(page, id, name, fill = async () => {}) {
 }
 export async function processLevelChange(page, caseId) {
   const card = page.locator('[data-case="' + caseId + '"]');
+  assert.equal(await button(card, 'Mark as Processed').count(), 0);
+  await caseAction(page, caseId, 'Claim');
   const response = page.waitForResponse(
     (r) =>
       r.request().method() === 'POST' &&

@@ -8,6 +8,7 @@ import {
   OnChanges,
   SimpleChanges,
   OnDestroy,
+  input,
   inject
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -38,7 +39,10 @@ import {
   message
 } from './offer-workflow.service';
 import { PublicProfile } from '../../profile/profile.service';
-import { HiringAdminCourseOverview } from '../hiring.models';
+import {
+  HiringAdminCourseOverview,
+  HiringCourseOption
+} from '../hiring.models';
 type Mode = 'admin' | 'instructor' | 'student';
 
 @Component({
@@ -62,6 +66,7 @@ export class WorkspaceComponent implements OnChanges, OnDestroy {
   @Input() termId = '';
   @Input() focusOffer = 0;
   @Input() siteId = 0;
+  readonly courseOptions = input<HiringCourseOption[]>([]);
   @Input() defaultDeadline = '';
   @Input() title = '';
   @Input() showUnmatched = false;
@@ -126,6 +131,7 @@ export class WorkspaceComponent implements OnChanges, OnDestroy {
     return this.mode === 'student' && !!this.termId && this.rows.length === 0;
   }
   ngOnChanges(changes: SimpleChanges) {
+    if (changes['courseOptions'] && Object.keys(changes).length === 1) return;
     if (this.mode === 'student' && changes['termId']) {
       this.rows = [];
       this.loaded = false;

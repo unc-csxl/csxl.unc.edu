@@ -199,6 +199,7 @@
                         mode="admin"
                         [termId]="selectedTermId()!"
                         [siteId]="element.course_site_id"
+                        [courseOptions]="courseOptions()"
                         [defaultDeadline]="selectedTerm().hiring_deadline ?? ''"
                         (changed)="reloadData()" />
                     } @else {

@@ -25,13 +25,16 @@ class LevelTerms(TypedDict):
     load: float
 
 
+class CourseTerms(TypedDict):
+    course: str
+    instructors: list[OfferContact]
+
+
 @with_config(ConfigDict(extra="allow"))
-class OfferTerms(LevelTerms):
+class OfferTerms(LevelTerms, CourseTerms):
     """Issued and signed snapshots retain any additional terms from earlier versions."""
 
     student: str
-    course: str
-    instructors: list[OfferContact]
     hours: NotRequired[JsonValue]  # Retained on historical signed terms.
 
 
@@ -119,6 +122,11 @@ class HiringNavigation(TypedDict):
 class OfferCounts(TypedDict):
     pending: int
     historical: int
+
+
+class HRWorkCounts(TypedDict):
+    appointments: int
+    payroll_changes: int
 
 
 class StudentIdentity(OfferContact):

@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Observable } from 'rxjs';
 import saveAs from 'file-saver';
 import { HiringLevel } from '../hiring.models';
 
@@ -169,6 +169,10 @@ export interface Queue {
   actor_id: number;
   items: ChangeCase[];
 }
+export interface HRWorkCounts {
+  appointments: number;
+  payroll_changes: number;
+}
 export interface RosterRow {
   i9_stage?: string | null;
   assignment_group: string;
@@ -267,6 +271,11 @@ export function message(error: unknown): string {
 export class OfferWorkflowService {
   private http = inject(HttpClient);
   private base = '/api/hiring/';
+  workCounts(termId: string): Observable<HRWorkCounts> {
+    return this.http.get<HRWorkCounts>(
+      this.base + 'hr/' + termId + '/work-counts'
+    );
+  }
   get<T>(
     path: string,
     params: Record<string, string | number> = {}

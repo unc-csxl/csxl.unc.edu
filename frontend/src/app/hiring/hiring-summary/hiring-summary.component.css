@@ -16,6 +16,11 @@ mat-card-header {
   margin-left: auto;
 }
 
+.tab-badge {
+  display: inline-block;
+  margin-inline-end: 1.25rem;
+}
+
 .term-selector {
   margin-bottom: -1.25em;
   margin-left: 16px;

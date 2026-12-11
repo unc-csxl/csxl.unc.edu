@@ -439,6 +439,23 @@ const coordinator = {
       ...group(
         'Changes to an offer or appointment',
         page(
+          'Reassign an offer or appointment to another course',
+          [
+            'In **Hiring Administration**, expand the current course. On the student’s row, choose **⋮ → Reassign Course**. Select the **Destination course** for this semester and choose **Reassign course**.',
+            'For an open offer, the student reviews the new course and instructor contacts by the existing deadline. After acceptance, the original receipt carries over. The hiring level, pay and I-9 progress stay with the appointment.'
+          ],
+          shot(41, 'Choose Reassign Course for Maya Student in COMP 211', 'Open the Actions menu on the assignment you want to move.'),
+          shot(41, 'Select the destination course', 'Check the destination course and section before saving.')
+        ),
+        page(
+          'Verify a course reassignment',
+          [
+            'Expand the destination course, find the student and open **View assignment history**. Each **Course reassigned** entry shows the previous and new courses, who made the move and when.',
+            'A paid course move appears in **Payroll changes** once HR has worked on that appointment. HR claims the case and acknowledges the move. An earlier course move updates the offer or appointment directly.'
+          ],
+          shot(41, 'Verify the course changes in assignment history', 'Maya’s history records the move before acceptance and the later move during onboarding.')
+        ),
+        page(
           'Change hours before the student accepts',
           [
             'After the student and instructor agree to revised hours, locate the **Offer Open** row. Choose **⋮ → Change Hiring Level**, select the agreed level, and choose **Save Change**.',
@@ -948,12 +965,21 @@ const payroll = {
         )
       ),
       ...group(
-        'Changes to a student’s hours',
+        'Course reassignments and changes to hours',
+        page(
+          'Claim and acknowledge a course reassignment',
+          [
+            'In **HR Onboarding → Payroll changes**, find the **Course reassignment** for the student. It appears when a paid appointment moves after HR work has begun. Select **Claim**, then **Confirm Claim**.',
+            'Compare **Previous course** and **New course**, then select **Acknowledge course change**. The student’s acceptance and hiring level carry over. Use **Include resolved cases** to see who acknowledged the move and when.'
+          ],
+          shot(41, 'Claim the course reassignment', 'The unclaimed case identifies the previous and new courses.'),
+          shot(41, 'Acknowledge the course reassignment', 'The case owner can acknowledge the move.')
+        ),
         page(
           'Process a change in paid hours',
           [
             'In **Payroll changes → Needs HR action**, find the **Hiring level change** for the student and course. Compare the previous and updated levels, hours, semester compensation and effective date.',
-            'Update the university payroll record for that date. Then select **Mark as Processed**. Process earlier changes for the same appointment first. The processed record identifies who completed it and when.'
+            'Select **Claim** and confirm. Update the university payroll record for that date, then select **Mark as Processed**. Process earlier hiring level changes for the same appointment first. The processed record identifies who completed it and when.'
           ],
           shot(
             4,

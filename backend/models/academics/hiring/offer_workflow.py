@@ -81,6 +81,7 @@ class Action(VersionedCommand):
         "Send",
         "Extend",
         "Change Hiring Level",
+        "Reassign Course",
         "Withdraw",
         "Revise and resend",  # May replay a saved command from the previous workflow.
         "Reopen",
@@ -100,6 +101,7 @@ class Action(VersionedCommand):
         "Record HR start",
     ]
     offer_id: int | None = None
+    course_site_id: int | None = Field(default=None, gt=0)
     deadline: AwareDatetime | None = None
     terms: DraftTerms | None = None
     confirmed: bool = False
@@ -114,10 +116,24 @@ class Action(VersionedCommand):
     first_work_on: date | None = None
     section2_due_on: date | None = None
 
+    @model_validator(mode="after")
+    def separate_course_change(self) -> Self:
+        if self.action == "Reassign Course":
+            if self.course_site_id is None or self.terms or self.deadline:
+                raise ValueError("Choose a destination course for the existing offer.")
+        elif self.course_site_id is not None:
+            raise ValueError("Use Reassign Course to change the course.")
+        return self
+
 
 class CaseAction(VersionedCommand):
     action: Literal[
-        "Claim", "Take over", "Set follow-up", "Resolve", "Mark as Processed"
+        "Claim",
+        "Take over",
+        "Set follow-up",
+        "Resolve",
+        "Mark as Processed",
+        "Acknowledge course change",
     ]
     evidence: Note | None = None
     follow_up_on: date | None = None

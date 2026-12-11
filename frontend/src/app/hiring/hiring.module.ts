@@ -17,6 +17,7 @@ import { CommonModule } from '@angular/common';
 import { MatTableModule } from '@angular/material/table';
 import { MatCardModule } from '@angular/material/card';
 import { MatTabsModule } from '@angular/material/tabs';
+import { MatBadgeModule } from '@angular/material/badge';
 import { MatDialogModule } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { MatListModule } from '@angular/material/list';
@@ -81,6 +82,7 @@ import { HiringPageComponent } from './hiring-page/hiring-page.component';
     ChangeQueueComponent,
     CommonModule,
     MatTabsModule,
+    MatBadgeModule,
     MatTableModule,
     MatCardModule,
     MatDialogModule,

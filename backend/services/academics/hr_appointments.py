@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import contains_eager
 
 from backend.entities import (
+    HRChangeEntity as Change,
     HiringAssignmentEntity as Job,
     IssuedOfferEntity as Offer,
     TermI9Entity as I9,
@@ -17,6 +18,36 @@ from backend.models.user import User as Actor
 from backend.models.academics.hiring import offer_responses as schema
 from .offer_workflow import OfferWorkflow
 from . import offer_records as records
+
+
+def work_counts(flow: OfferWorkflow, actor: Actor, term: str) -> schema.HRWorkCounts:
+    """Count active paid appointments awaiting hire and unfinished payroll cases in the term."""
+    flow.enforce(actor, "hiring.onboarding")
+    flow.require_offer_term(term)
+    today = records.now().astimezone(records.EASTERN).date()
+    terms = func.coalesce(Offer.updated_terms, Offer.terms, type_=Offer.terms.type)
+    appointments = (
+        select(func.count(Job.id))
+        .join(
+            Offer,
+            (Offer.assignment_id == Job.id) & (Offer.version == Job.offer_version),
+        )
+        .where(
+            Job.term_id == term,
+            Job.status.in_((records.Status.ACCEPTED, records.Status.AWAITING)),
+            or_(Job.ends_on.is_(None), Job.ends_on > today),
+            ~terms["credit"].as_boolean(),
+        )
+    )
+    changes = (
+        select(func.count(Change.id))
+        .join(Job, Job.id == Change.assignment_id)
+        .where(Job.term_id == term, Change.status != "Resolved")
+    )
+    pending, unresolved = flow.db.execute(
+        select(appointments.scalar_subquery(), changes.scalar_subquery())
+    ).one()
+    return schema.HRWorkCounts(appointments=pending, payroll_changes=unresolved)
 
 
 def appointment_page(

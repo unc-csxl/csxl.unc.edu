@@ -24,6 +24,7 @@ import {
 } from '@angular/core';
 import {
   HiringAdminOverview,
+  HiringCourseOption,
   HiringCourseSiteOverview
 } from '../hiring.models';
 import { HiringService } from '../hiring.service';
@@ -99,6 +100,25 @@ export class HiringAdminComponent {
   /** Store the hiring data. */
   hiringAdminOverview: WritableSignal<HiringAdminOverview | undefined> =
     signal(undefined);
+  readonly courseOptions = computed<HiringCourseOption[]>(() =>
+    (this.hiringAdminOverview()?.sites ?? [])
+      .filter(
+        (site) =>
+          site.instructors.length && site.instructors.every((i) => i.email)
+      )
+      .map((site) => ({
+        id: site.course_site_id,
+        label: site.sections
+          .map(
+            (s) => `${s.subject_code} ${s.course_number}-${s.section_number}`
+          )
+          .sort()
+          .join(', ')
+      }))
+      .sort((a, b) =>
+        a.label.localeCompare(b.label, undefined, { numeric: true })
+      )
+  );
   sortMethods = HiringAdminTableSortMethod;
   sortMethod: WritableSignal<HiringAdminTableSortMethod> = signal(
     HiringAdminTableSortMethod.COURSE
