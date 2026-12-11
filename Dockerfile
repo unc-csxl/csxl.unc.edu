@@ -2,6 +2,7 @@
 FROM node:22 as build
 COPY ./frontend/package.json /workspace/frontend/package.json
 COPY ./frontend/pnpm-lock.yaml /workspace/frontend/pnpm-lock.yaml
+COPY ./frontend/patches /workspace/frontend/patches
 COPY ./frontend/angular.json /workspace/frontend/angular.json
 WORKDIR /workspace/frontend
 RUN corepack enable \

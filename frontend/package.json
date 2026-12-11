@@ -25,7 +25,7 @@
     "@angular/youtube-player": "~21.2.6",
     "@auth0/angular-jwt": "~5.2.0",
     "@tailwindcss/postcss": "^4.1.18",
-    "dompurify": "~3.4.17",
+    "dompurify": "~3.5.1",
     "file-saver": "~2.0.5",
     "marked": "~14.0.0",
     "openmeteo": "^1.1.4",
@@ -57,5 +57,20 @@
     "prettier": "~3.3.3",
     "prettier-plugin-tailwindcss": "^0.7.1",
     "typescript": "~5.9.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "@angular/cli@21.2.29>pacote": "-"
+    },
+    "packageExtensions": {
+      "@angular/cli@21.2.29": {
+        "dependencies": {
+          "npm-registry-fetch": "19.1.1"
+        }
+      }
+    },
+    "patchedDependencies": {
+      "@angular/cli@21.2.29": "patches/@angular__cli@21.2.29.patch"
+    }
   }
 }

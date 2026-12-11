@@ -1,0 +1,57 @@
+diff --git a/src/utilities/package-metadata.js b/src/utilities/package-metadata.js
+index 3dc33ac11845cfe6f7e6f4c17ad103159e66cd8a..7b96b5bf95cef74712b6e46892bb934b572ff92b 100755
+--- a/src/utilities/package-metadata.js
++++ b/src/utilities/package-metadata.js
+@@ -180,6 +180,14 @@ function normalizeOptions(rawOptions, location = process.cwd(), existingNormaliz
+     }
+     return options;
+ }
++function packument(name, options) {
++    const spec = require('npm-package-arg')(name);
++    return require('npm-registry-fetch').json(spec.escapedName, {
++        ...options,
++        spec,
++        headers: { ...options.headers, accept: 'application/json' },
++    });
++}
+ async function fetchPackageMetadata(name, logger, options) {
+     const { usingYarn, verbose, registry } = {
+         registry: undefined,
+@@ -188,7 +196,6 @@ async function fetchPackageMetadata(name, logger, options) {
+         ...options,
+     };
+     ensureNpmrc(logger, usingYarn, verbose);
+-    const { packument } = await Promise.resolve().then(() => __importStar(require('pacote')));
+     const response = await packument(name, {
+         fullMetadata: true,
+         ...npmrc,
+@@ -217,15 +224,13 @@ async function fetchPackageMetadata(name, logger, options) {
+     return metadata;
+ }
+ async function fetchPackageManifest(name, logger, options = {}) {
+-    const { usingYarn = false, verbose = false, registry } = options;
+-    ensureNpmrc(logger, usingYarn, verbose);
+-    const { manifest } = await Promise.resolve().then(() => __importStar(require('pacote')));
+-    const response = await manifest(name, {
+-        fullMetadata: true,
+-        ...npmrc,
+-        ...(registry ? { registry } : {}),
++    const { createPackageManager } = require('../package-managers');
++    const manager = await createPackageManager({
++        cwd: process.cwd(),
++        configuredPackageManager: options.usingYarn ? ['yarn'] : undefined,
++        logger,
+     });
+-    return response;
++    return manager.getManifest(name, { registry: options.registry });
+ }
+ async function getNpmPackageJson(packageName, logger, options = {}) {
+     const cachedResponse = npmPackageJsonCache.get(packageName);
+@@ -234,7 +239,6 @@ async function getNpmPackageJson(packageName, logger, options = {}) {
+     }
+     const { usingYarn = false, verbose = false, registry } = options;
+     ensureNpmrc(logger, usingYarn, verbose);
+-    const { packument } = await Promise.resolve().then(() => __importStar(require('pacote')));
+     const response = packument(packageName, {
+         fullMetadata: true,
+         ...npmrc,
