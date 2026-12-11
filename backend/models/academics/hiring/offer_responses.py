@@ -106,10 +106,17 @@ class StaffPlacement(OfferPlacement):
     covered_count: NotRequired[int]
 
 
+class CourseStaffingTarget(TypedDict):
+    enrollment: int
+    undergraduate: int
+    graduate: float
+
+
 class RosterCourse(TypedDict):
     title: str
     term_name: str
     uses_offers: bool
+    staffing: CourseStaffingTarget | None
 
 
 class HiringNavigation(TypedDict):

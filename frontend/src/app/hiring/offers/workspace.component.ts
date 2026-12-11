@@ -75,6 +75,7 @@ export class WorkspaceComponent implements OnChanges, OnDestroy {
   http = inject(HttpClient);
   rows: Placement[] = [];
   roster?: InstructorRoster;
+  emptyInstructorRoster = false;
   levels: Level[] = [];
   prefs: PublicProfile[] = [];
   reviews: HiringAdminCourseOverview['reviews'] = [];
@@ -218,6 +219,8 @@ export class WorkspaceComponent implements OnChanges, OnDestroy {
         if (token !== this.request) return;
         this.length = data.length;
         this.roster = data;
+        this.emptyInstructorRoster =
+          !data.length && !params.filter && !params.status;
       }
       this.loaded = true;
     } catch (e) {

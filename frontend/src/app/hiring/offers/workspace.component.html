@@ -25,14 +25,17 @@
           ><button mat-stroked-button (click)="open()">+ Assign TA</button>
         </div>
       }
-      @if (mode === 'instructor') {
+      @if (mode === 'instructor' && roster && !emptyInstructorRoster) {
         <button mat-stroked-button (click)="downloadRoster()">
           Download CSV
         </button>
       }
     </header>
   }
-  @if (mode !== 'student') {
+  @if (
+    mode === 'admin' ||
+    (mode === 'instructor' && roster && !emptyInstructorRoster)
+  ) {
     <div class="filters">
       <div class="filter-label">
         Status
@@ -261,6 +264,8 @@
       @if (!visible.length) {
         <p>No assignments match this view.</p>
       }
+    } @else if (mode === 'instructor' && emptyInstructorRoster) {
+      <ng-content />
     } @else if (mode === 'instructor' && roster) {
       <div class="scroll">
         <table class="assignment-table" aria-label="Course hiring roster">

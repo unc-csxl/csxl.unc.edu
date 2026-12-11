@@ -49,7 +49,9 @@ The project permission service combines direct and role grants. Conflict checks 
 
 ## Work readiness and history
 
-Instructors enter through **My Courses → Hiring**. Active assignments appear first. The instructor roster and coordinator’s course pane group placements under **Cleared to Work**, **Pending** and **Inactive**, then order by hiring progress and name. Instructors can open an assigned student’s course-specific history. HR notes and payroll identifiers are restricted to staff.
+Instructors enter through **My Courses → Hiring**. Before the first assignment is released, **Preferences** opens first and **Assignments** comes second. An empty roster explains that matching may still be in progress or enrollment may be too low. When hiring has a positive enrollment count, the roster shows the usual staffing target in whole undergraduate appointments or half-step graduate appointments. For example, 90 students generally support 6 undergraduate TAs or 1.5 graduate TAs. Once any assignment is released, **Assignments** opens first, including when every assignment is inactive.
+
+The instructor roster and coordinator’s course pane group placements under **Cleared to Work**, **Pending** and **Inactive**, then order by hiring progress and name. Instructors can open an assigned student’s course-specific history. HR notes and payroll identifiers are restricted to staff.
 
 For paid positions, recording the invitation, the Section 1 signature or the Section 2 certification updates the covered appointments for the student’s uninterrupted employment in that term. A later acceptance inherits the recorded stage. After an employment break, HR reviews the new appointment. Students see outstanding dates on their offers. Entering the first paid workday suggests a Section 2 deadline three weekdays later. HR can override it for closures or shorter appointments. [USCIS Form I-9 instructions](https://www.uscis.gov/sites/default/files/document/forms/i-9instr.pdf) · [UNC I-9 manual](https://www.med.unc.edu/hr/wp-content/uploads/sites/452/2017/09/I-9-and-E-Verify-Manual-Post-LawLogix_Final_08092011.pdf)
 

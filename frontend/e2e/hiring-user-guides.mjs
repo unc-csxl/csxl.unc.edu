@@ -626,7 +626,7 @@ const instructor = {
       page(
         'Open your course and review applications',
         [
-          'From **My Courses**, choose **Hiring** on the teaching course. Before release, the course opens to **Preferences**. If assignments are already available, choose the **Preferences** tab.',
+          'From **My Courses**, choose **Hiring**. Before any assignments are released, **Preferences** opens first. The **Assignments** tab explains why the roster may be empty and shows typical staffing when enrollment is available. Once an assignment is released, **Assignments** opens first.',
           'Open an applicant’s card to review their application, ranked courses, and **Desired hiring level**. The default is the standard level for their classification. Choose an available alternate load when appropriate, then close the details.'
         ],
         shot(

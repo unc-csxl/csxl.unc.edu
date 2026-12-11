@@ -193,15 +193,52 @@ def test_staff_reads_exports_and_course_grants(
             )
             if actor not in allowed:
                 assert response.headers.get("X-CSXL-Permission-Denied") == "true"
-    assert not request_as("Sam", "GET", "hiring/course/1/navigation").json()[
-        "can_view_preferences"
-    ]
+    navigation = request_as("Sam", "GET", "hiring/course/1/navigation").json()
+    assert not navigation["can_view_preferences"]
+    assert navigation["roster"]["staffing"] == {
+        "enrollment": 180,
+        "undergraduate": 12,
+        "graduate": 3,
+    }
     assert (
         request_as("Blair", "GET", "hiring/course/1/navigation").json()["roster"]
         is None
     )
     assert not request_as("Quinn", "GET", "hiring/1").json()["can_rank"]
     assert request_as("Blair", "GET", "hiring/1").json()["can_rank"]
+
+
+def test_instructor_staffing_targets_at_enrollment_cutoffs(
+    request_as: RequestAs, session: Session
+) -> None:
+    section = session.scalars(
+        select(SectionEntity).where(SectionEntity.course_site_id == 2)
+    ).one()
+    for enrollment, undergraduate, graduate in [
+        (0, 0, 0),
+        (14, 0, 0),
+        (15, 1, 0),
+        (29, 1, 0),
+        (30, 2, 0.5),
+        (59, 3, 0.5),
+        (60, 4, 1),
+        (89, 5, 1),
+        (90, 6, 1.5),
+    ]:
+        section.enrolled = enrollment
+        session.commit()
+        response = request_as("Ina", "GET", "hiring/course/2/navigation")
+        assert response.status_code == 200
+        assert not response.json()["has_assignments"]
+        target = response.json()["roster"]["staffing"]
+        if enrollment:
+            assert target == {
+                "enrollment": enrollment,
+                "undergraduate": undergraduate,
+                "graduate": graduate,
+            }
+        else:
+            assert target is None
 
 
 def test_application_edits_use_persisted_owner_and_scoped_grants(

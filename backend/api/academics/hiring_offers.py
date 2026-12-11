@@ -18,6 +18,7 @@ from backend.entities import (
     IssuedOfferEntity,
 )
 from backend.entities.office_hours import CourseSiteEntity
+from backend.entities.academics.section_entity import SectionEntity
 from backend.models.academics.hiring import offer_responses as schema
 from backend.models.pagination import PaginationParams
 from backend.models.user import User
@@ -37,7 +38,7 @@ from backend.models.academics.hiring.offer_workflow import (
     Invitation,
     I9DateDefaults,
 )
-from backend.services.academics.hiring import HiringService
+from backend.services.academics.hiring import HiringService, course_staffing_target
 from backend.services.academics.offer_workflow import OfferWorkflow
 from backend.services.academics.offer_mutation import Mutation
 from backend.services.academics import offer_records as records
@@ -54,7 +55,7 @@ def instructor_navigation(
     flow: OfferWorkflow = Depends(),
     hiring: HiringService = Depends(),
 ) -> schema.HiringNavigation:
-    """Return the hiring tabs this user can open and whether the course has released assignments."""
+    """Return permitted hiring tabs and the course enrollment for roster viewers."""
     site = flow.get(CourseSiteEntity, site_id)
     uses_offers = site.term.hiring_offers_enabled
     instructor = hiring._is_instructor(subject, site)
@@ -91,15 +92,22 @@ def instructor_navigation(
     else:
         visible = visible.where(Assignment.status == records.Status.FINAL)
         active = visible
-    has_any, has_active = flow.db.execute(
-        select(visible.exists(), active.exists())
+    has_any, has_active, enrollment = flow.db.execute(
+        select(
+            visible.exists(),
+            active.exists(),
+            func.coalesce(func.sum(SectionEntity.enrolled), 0),
+        ).where(SectionEntity.course_site_id == site_id)
     ).one()
     return schema.HiringNavigation(
         can_view_preferences=preferences,
         has_assignments=has_any,
         has_active=has_active,
         roster=schema.RosterCourse(
-            title=site.title, term_name=site.term.name, uses_offers=uses_offers
+            title=site.title,
+            term_name=site.term.name,
+            uses_offers=uses_offers,
+            staffing=course_staffing_target(enrollment),
         ),
     )
 

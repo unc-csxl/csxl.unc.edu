@@ -14,7 +14,16 @@ export interface HiringNavigation {
   can_view_preferences: boolean;
   has_assignments: boolean;
   has_active: boolean;
-  roster: { title: string; term_name: string; uses_offers: boolean } | null;
+  roster: {
+    title: string;
+    term_name: string;
+    uses_offers: boolean;
+    staffing: {
+      enrollment: number;
+      undergraduate: number;
+      graduate: number;
+    } | null;
+  } | null;
 }
 export const courseHiringNavigation: ResolveFn<HiringNavigation> = (route) =>
   inject(HttpClient).get<HiringNavigation>(
@@ -54,13 +63,15 @@ export class HiringPageComponent {
       path: base + '/assignments',
       icon: 'assignment'
     };
-    this.links = !nav.can_view_preferences
-      ? [assignments]
-      : nav.has_assignments
-        ? nav.has_active
-          ? [assignments, preferences]
-          : [preferences, assignments]
-        : [preferences];
+    if (!nav.roster) {
+      this.links = [preferences];
+    } else if (!nav.can_view_preferences) {
+      this.links = [assignments];
+    } else {
+      this.links = nav.has_assignments
+        ? [assignments, preferences]
+        : [preferences, assignments];
+    }
     const child = this.route.snapshot.firstChild?.routeConfig?.path;
     if (
       navigate &&

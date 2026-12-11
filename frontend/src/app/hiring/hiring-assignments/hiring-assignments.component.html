@@ -1,8 +1,43 @@
+<ng-template #emptyAssignments>
+  <p>
+    No TA assignments have been released for this course yet. Matching may still
+    be in progress, or the course enrollment may be too low for a match.
+  </p>
+  <p>
+    We generally plan for one undergraduate TA per 15 students or one graduate
+    TA per 60 students. A half graduate TA appointment requires 30 students.
+  </p>
+  @if (course().roster?.staffing; as target) {
+    <p>
+      With {{ target.enrollment }}
+      {{ target.enrollment === 1 ? 'student' : 'students' }} enrolled,
+      @if (target.undergraduate === 0) {
+        the course is below the usual threshold for either type of appointment.
+      } @else if (target.graduate === 0) {
+        the usual staffing target is <strong>1 undergraduate TA</strong>.
+        Enrollment is below the threshold for a graduate TA.
+      } @else {
+        the usual staffing target is
+        <strong
+          >{{ target.undergraduate }} undergraduate
+          {{ target.undergraduate === 1 ? 'TA' : 'TAs' }}</strong
+        >
+        or
+        <strong
+          >{{ target.graduate }} graduate
+          {{ target.graduate === 1 ? 'TA' : 'TAs' }}</strong
+        >.
+      }
+    </p>
+  }
+</ng-template>
 @if (course().roster?.uses_offers) {
   <hiring-workspace
     mode="instructor"
     [siteId]="course().siteId"
-    [title]="course().heading" />
+    [title]="course().heading">
+    <ng-container [ngTemplateOutlet]="emptyAssignments" />
+  </hiring-workspace>
 } @else if (legacyPage$ | async; as page) {
   <div class="container">
     @if (page.items.length === 0) {
@@ -11,7 +46,7 @@
           <mat-card-title>{{ course().heading }}</mat-card-title>
         </mat-card-header>
         <mat-card-content>
-          <p>Your course does not have any hiring assignments yet.</p>
+          <ng-container [ngTemplateOutlet]="emptyAssignments" />
         </mat-card-content>
       </mat-pane>
     } @else {

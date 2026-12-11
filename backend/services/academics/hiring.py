@@ -47,6 +47,7 @@ from ...models.academics.hiring.application_review import (
     InstructorContact,
 )
 from ...models.academics.hiring.phd_application import PhDApplicationReview
+from ...models.academics.hiring.offer_responses import CourseStaffingTarget
 from ...models.academics.hiring.hiring_assignment import *
 from ...models.academics.hiring.hiring_level import *
 
@@ -116,11 +117,26 @@ def review_catalog(
     return list(db.scalars(query))
 
 
+STUDENTS_PER_UNDERGRADUATE_TA = 15
+STUDENTS_PER_GRADUATE_TA = 60
+
+
+def course_staffing_target(enrollment: int) -> CourseStaffingTarget | None:
+    """Estimate alternative staffing in whole undergraduate or half graduate appointments."""
+    if enrollment <= 0:
+        return None
+    return CourseStaffingTarget(
+        enrollment=enrollment,
+        undergraduate=enrollment // STUDENTS_PER_UNDERGRADUATE_TA,
+        graduate=(2 * enrollment // STUDENTS_PER_GRADUATE_TA) / 2,
+    )
+
+
 def level_coverage(level: HiringLevelEntity) -> Fraction:
     """Express a hiring level in the coordinator table's graduate TA coverage units."""
     load = Fraction(str(level.load))
     if level.classification == HiringLevelClassification.UG:
-        return load / 4
+        return load * Fraction(STUDENTS_PER_UNDERGRADUATE_TA, STUDENTS_PER_GRADUATE_TA)
     if level.classification in {
         HiringLevelClassification.MS,
         HiringLevelClassification.PHD,
@@ -133,7 +149,7 @@ def available_coverage(
     enrollment: int, assignments: list[HiringAssignmentEntity]
 ) -> Fraction:
     """Return the unfilled coverage budget at one graduate TA per 60 enrolled students."""
-    return Fraction(enrollment, 60) - sum(
+    return Fraction(enrollment, STUDENTS_PER_GRADUATE_TA) - sum(
         level_coverage(a.hiring_level) for a in assignments
     )
 

@@ -180,10 +180,19 @@ story(
     );
     await hiringLink.click();
     await ina.waitForURL('**/hiring/1/preferences');
+    const tabs = ina.locator('tab-container .tab-container-button');
+    assert.match(await tabs.nth(0).innerText(), /Preferences/);
+    assert.match(await tabs.nth(1).innerText(), /Assignments/);
+    await button(ina, 'Assignments').click();
+    await ina.getByText(/Matching may still be in progress/).waitFor();
+    const staffingTarget = ina
+      .locator('p')
+      .filter({ hasText: 'With 180 students enrolled' });
     assert.equal(
-      await ina.locator('tab-container .tab-container-button').count(),
-      0
+      (await staffingTarget.innerText()).replace(/\s+/g, ' ').trim(),
+      'With 180 students enrolled, the usual staffing target is 12 undergraduate TAs or 3 graduate TAs.'
     );
+    await button(ina, 'Preferences').click();
     await preferUTA(ina, 'Maya', {
       details: (field) =>
         r.capture(
@@ -295,7 +304,6 @@ story(
     await ina.goto('/my-courses');
     await hiringLink.click();
     await ina.waitForURL('**/hiring/1/assignments');
-    const tabs = ina.locator('tab-container .tab-container-button');
     assert.match(await tabs.nth(0).innerText(), /Assignments/);
     assert.match(await tabs.nth(1).innerText(), /Preferences/);
     let row = ina.getByRole('row').filter({

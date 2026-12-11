@@ -364,6 +364,12 @@ export function registerEdgeCases(story) {
         'My TA offers displays the withdrawn appointment and the instructor contact details. The decision buttons are gone.',
         card
       );
+      const instructor = await actor(browser, 'Ina', '/hiring/1');
+      await instructor.waitForURL('**/hiring/1/assignments');
+      await instructor
+        .getByRole('rowgroup', { name: 'Inactive' })
+        .getByText('Offer Withdrawn')
+        .waitFor();
     }
   );
 
