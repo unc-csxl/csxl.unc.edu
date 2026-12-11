@@ -50,6 +50,21 @@ async function acceptedJob(browser, level = paidUTA) {
   const hr = await actor(browser, 'Tatyana', hrPath);
   return { ...job, hr };
 }
+async function expectWorkBadge(page, tabName, badgeText) {
+  const badge = page
+    .getByRole('tab', { name: tabName, exact: true })
+    .locator('.mat-badge-content')
+    .filter({ hasText: badgeText });
+  await badge.waitFor();
+  const gap = await badge.evaluate((circle) => {
+    const label = document.createRange();
+    label.selectNodeContents(circle.parentElement.firstChild);
+    return (
+      circle.getBoundingClientRect().left - label.getBoundingClientRect().right
+    );
+  });
+  assert.ok(gap >= 4, `${tabName} badge is only ${gap}px from its label`);
+}
 async function twoGraduateOffers(browser) {
   const lead = await actor(browser, 'Montek', adminPath);
   const first = await issued(lead, '210', 'Sam', '0.5 PhD TA');
@@ -1482,14 +1497,8 @@ export function registerEdgeCases(story) {
       const hr = await actor(browser, 'Tatyana', hrPath);
       const appointmentsTab = hr.getByRole('tab', { name: /^Appointments/ });
       const payrollTab = hr.getByRole('tab', { name: /^Payroll changes/ });
-      await appointmentsTab
-        .locator('.mat-badge-content')
-        .filter({ hasText: /^1/ })
-        .waitFor();
-      await payrollTab
-        .locator('.mat-badge-content')
-        .filter({ hasText: /^0/ })
-        .waitFor();
+      await expectWorkBadge(hr, 'Appointments, 1 awaiting hire', /^1/);
+      await expectWorkBadge(hr, 'Payroll changes, 0 unresolved', /^✓/);
       await action(hr, id, 'Initiate I-9');
       await course(lead, '210');
       const { case_id } = await action(lead, id, 'Reassign Course', (form) =>
@@ -1525,10 +1534,7 @@ export function registerEdgeCases(story) {
       );
 
       await payrollTab.click();
-      await payrollTab
-        .locator('.mat-badge-content')
-        .filter({ hasText: /^1/ })
-        .waitFor();
+      await expectWorkBadge(hr, 'Payroll changes, 1 unresolved', /^1/);
       const item = hr.locator('[data-case="' + case_id + '"]');
       await item.getByText('Unclaimed', { exact: true }).waitFor();
       assert.equal(await button(item, 'Acknowledge course change').count(), 0);
@@ -1552,18 +1558,12 @@ export function registerEdgeCases(story) {
         .getByRole('status')
         .filter({ hasText: 'Course change acknowledged' })
         .waitFor();
-      await payrollTab
-        .locator('.mat-badge-content')
-        .filter({ hasText: /^0/ })
-        .waitFor();
+      await expectWorkBadge(hr, 'Payroll changes, 0 unresolved', /^✓/);
       await appointmentsTab.click();
       await placement(hr, id).getByText('COMP 301', { exact: true }).waitFor();
       await certifyI9(hr, id);
       await action(hr, id, 'Complete paid hiring');
-      await appointmentsTab
-        .locator('.mat-badge-content')
-        .filter({ hasText: /^0/ })
-        .waitFor();
+      await expectWorkBadge(hr, 'Appointments, 0 awaiting hire', /^✓/);
     }
   );
 

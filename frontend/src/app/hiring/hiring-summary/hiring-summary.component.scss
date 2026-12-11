@@ -1,3 +1,6 @@
+@use 'sass:map';
+@use '@angular/material' as mat;
+
 .mat-mdc-card-outlined {
   border-color: transparent !important;
   margin-right: 32px !important;
@@ -18,7 +21,18 @@ mat-card-header {
 
 .tab-badge {
   display: inline-block;
+  padding-inline-end: 0.375rem;
   margin-inline-end: 1.25rem;
+
+  &.queue-clear {
+    @include mat.badge-overrides(
+      (
+        background-color: map.get(mat.$green-palette, 40),
+        text-color: white,
+        container-padding: 0
+      )
+    );
+  }
 }
 
 .term-selector {

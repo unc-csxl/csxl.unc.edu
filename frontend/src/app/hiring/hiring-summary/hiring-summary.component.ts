@@ -42,7 +42,7 @@ const DEFAULT_PAGINATION_PARAMS = {
 @Component({
   selector: 'app-hiring-summary',
   templateUrl: './hiring-summary.component.html',
-  styleUrl: './hiring-summary.component.css',
+  styleUrl: './hiring-summary.component.scss',
   standalone: false
 })
 export class HiringSummaryComponent {

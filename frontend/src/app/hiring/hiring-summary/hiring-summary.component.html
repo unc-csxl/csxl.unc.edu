@@ -52,7 +52,10 @@
             <ng-template mat-tab-label>
               <span
                 class="tab-badge"
-                [matBadge]="totals?.appointments"
+                [class.queue-clear]="totals?.appointments === 0"
+                [matBadge]="
+                  totals?.appointments === 0 ? '✓' : totals?.appointments
+                "
                 [matBadgeHidden]="!totals"
                 [matBadgeOverlap]="false"
                 matBadgeDescription="Paid appointments awaiting hire"
@@ -70,7 +73,10 @@
             <ng-template mat-tab-label>
               <span
                 class="tab-badge"
-                [matBadge]="totals?.payroll_changes"
+                [class.queue-clear]="totals?.payroll_changes === 0"
+                [matBadge]="
+                  totals?.payroll_changes === 0 ? '✓' : totals?.payroll_changes
+                "
                 [matBadgeHidden]="!totals"
                 [matBadgeOverlap]="false"
                 matBadgeDescription="Unresolved payroll changes"

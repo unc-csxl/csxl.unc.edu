@@ -767,6 +767,7 @@ const payroll = {
       page(
         'Search and filter the appointment queue',
         [
+          'The tab badges cover the whole term. **Appointments** counts paid appointments awaiting hire. **Payroll changes** counts unresolved cases. A white check in a green circle means the queue is clear.',
           'Use **Search** for a name, PID or payroll ID. For a student with several rows, match the course and hiring level.',
           'Open **Filters**. Set **Hiring status** or **I-9 stage**, then narrow by **Assigned instructor** or **Course**. **Appointment type** controls paid and COMP 227 visibility. **Missing position number or ePAR** finds rows missing either value.',
           'Select **Apply filters** and read the chips above the table. Remove an individual chip to widen the queue. Clear a status filter before advancing an appointment you want to keep in view.'
