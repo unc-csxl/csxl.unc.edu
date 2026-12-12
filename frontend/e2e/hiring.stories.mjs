@@ -506,9 +506,73 @@ story(
         'Details and actions'
       ]
     );
-    await hr
-      .getByRole('searchbox', { name: 'Search' })
-      .fill(String(pid('Maya')));
+    const appointments = hr.getByRole('tab', { name: 'Appointments' });
+    const search = hr.getByRole('searchbox', { name: 'Search' });
+    const searchField = hr.locator('mat-form-field').filter({ has: search });
+    const job = await state(hr, id, 'Student Accepted');
+    const historyButton = button(
+      job,
+      'View assignment history for Maya Student'
+    );
+    const stageButton = job.getByRole('button', {
+      name: /^I-9 actions for Maya Student/
+    });
+    const hiringStatus = job.locator('.status');
+    await r.capture(
+      hr,
+      'Tatyana · HR',
+      'Tour the HR Onboarding page',
+      'Tatyana checks the selected term and the tools above the appointment table.',
+      appointments,
+      {
+        frame: hr,
+        callouts: [
+          [
+            hr.getByRole('combobox', { name: 'Select Term' }),
+            '**Select Term** switches the semester.'
+          ],
+          [
+            appointments,
+            '**Appointments** lists student appointments for onboarding.'
+          ],
+          [
+            hr.getByRole('tab', { name: 'Payroll changes' }),
+            '**Payroll changes** tracks changes to paid hours and resignations.'
+          ],
+          [
+            searchField,
+            '**Search** finds a student by name, PID or payroll ID.'
+          ],
+          [
+            button(hr, 'Filters'),
+            '**Filters** narrows the queue by course, instructor, status and more.'
+          ],
+          [
+            button(hr, 'Download CSV'),
+            '**Download CSV** exports appointments matching the current search and filters.'
+          ],
+          [
+            queue,
+            '**Appointment table** shows each appointment and its next actions.'
+          ]
+        ]
+      }
+    );
+    await search.fill(names.Maya);
+    await hr.waitForURL((url) => url.searchParams.get('search') === names.Maya);
+    await button(job, 'I-9 actions for Maya Student · Needs review').waitFor();
+    await r.capture(
+      hr,
+      'Tatyana · HR',
+      'Locate Maya by name on Appointments',
+      'Searching for Maya Student returns her accepted COMP 211 appointment at Needs review.',
+      search,
+      {
+        frame: hr,
+        highlights: [appointments, searchField, job, hiringStatus, stageButton]
+      }
+    );
+    await search.fill(String(pid('Maya')));
     const filters = await appointmentFilters(hr);
     assert.deepEqual(await filters.locator('mat-label').allTextContents(), [
       'Hiring status',
@@ -543,7 +607,6 @@ story(
         name: 'Remove Missing position number or ePAR filter'
       })
       .waitFor();
-    const job = await state(hr, id, 'Student Accepted');
     await job.getByText('PID ' + pid('Maya')).waitFor();
     await checkMobileWidth(hr, job);
     await r.capture(
@@ -553,9 +616,15 @@ story(
       'Maya’s PID stays in search and the applied filters appear below it. Tatyana reads the hiring status and I-9 stage together, with the two payroll fields to their right.',
       job
     );
-    await job
-      .getByRole('button', { name: 'View assignment history for Maya Student' })
-      .click();
+    await r.capture(
+      hr,
+      'Tatyana · HR',
+      'Open history from the student name',
+      'Tatyana clicks Maya Student in the Student / PID column of her COMP 211 appointment.',
+      historyButton,
+      { highlights: [historyButton] }
+    );
+    await historyButton.click();
     const hrHistory = hr.getByRole('dialog', { name: 'Assignment history' });
     await hrHistory.getByText('Student accepted', { exact: true }).waitFor();
     await r.capture(
@@ -578,6 +647,19 @@ story(
     );
     await button(hrHistory, 'Close history').click();
     await button(hr, 'Remove Student Accepted filter').click();
+    const captureStageMenu = async (item, trigger) => {
+      const label = (await item.innerText()).trim();
+      await r.capture(
+        hr,
+        'Tatyana · HR',
+        'Choose ' + label,
+        'Tatyana opens the I-9 stage menu on Maya’s COMP 211 row and selects ' +
+          label +
+          '.',
+        item,
+        { highlights: [trigger, item] }
+      );
+    };
     await action(
       hr,
       id,
@@ -592,17 +674,17 @@ story(
           'Tatyana · HR',
           'Record the invitation sent through UNC',
           'Tatyana enters Monday, January 11 as Maya’s first paid workday. The Section 2 deadline fills in as Thursday, January 14. She keeps that date and records the invitation.',
-          f
+          f,
+          {
+            highlights: [
+              f.getByLabel('First paid workday'),
+              deadline,
+              button(f, 'Confirm Record invitation sent')
+            ]
+          }
         );
       },
-      (item) =>
-        r.capture(
-          hr,
-          'Tatyana · HR',
-          'Choose Record invitation sent',
-          'Tatyana opens Needs review in Maya’s I-9 stage column and chooses Record invitation sent.',
-          item
-        )
+      captureStageMenu
     );
     const invited = await state(hr, id, 'Awaiting I-9');
     await invited
@@ -618,7 +700,8 @@ story(
       'Tatyana · HR',
       'Verify the invitation on the appointment',
       'Maya’s status reads Awaiting I-9 (Section 1), and the I-9 stage menu shows Invitation sent. The Section 1 due date reflects the first paid workday she entered.',
-      invited
+      invited,
+      { highlights: [hiringStatus, stageButton] }
     );
     await maya.reload();
     await state(maya, id, 'Awaiting I-9');
@@ -637,19 +720,31 @@ story(
       'My TA Offers shows Maya that Section 1 is due Monday, January 11 and Section 2 is due Thursday, January 14. She follows the university email to sign Section 1.',
       card.getByRole('heading', { name: 'Complete your I-9 paperwork' })
     );
-    await action(hr, id, 'Record Section 1 signed', async (f) => {
-      assert.ok(await f.getByRole('checkbox').isChecked());
-      await f
-        .getByLabel('Section 2 deadline', { exact: true })
-        .fill('2027-01-15');
-      await r.capture(
-        hr,
-        'Tatyana · HR',
-        'Record Maya’s Section 1 signature',
-        'Tatyana records Maya’s signature and updates her Section 2 deadline to Friday, January 15. Maya is now cleared to work on her authorized start date.',
-        f
-      );
-    });
+    await action(
+      hr,
+      id,
+      'Record Section 1 signed',
+      async (f) => {
+        assert.ok(await f.getByRole('checkbox').isChecked());
+        await f
+          .getByLabel('Section 2 deadline', { exact: true })
+          .fill('2027-01-15');
+        await r.capture(
+          hr,
+          'Tatyana · HR',
+          'Record Maya’s Section 1 signature',
+          'Tatyana records Maya’s signature and updates her Section 2 deadline to Friday, January 15. Maya is now cleared to work on her authorized start date.',
+          f,
+          {
+            highlights: [
+              f.getByRole('checkbox'),
+              button(f, 'Confirm Record Section 1 signed')
+            ]
+          }
+        );
+      },
+      captureStageMenu
+    );
     await maya.reload();
     await state(maya, id, 'Awaiting I-9');
     await card.getByText('Awaiting I-9 (Section 2)', { exact: true }).waitFor();
@@ -679,7 +774,13 @@ story(
       'Tatyana · HR',
       'Check work clearance after Section 1',
       'Maya’s row shows Section 1 signed and the Section 2 deadline. Maya and her instructors can now see she is cleared to start on her authorized date.',
-      pendingSection2
+      pendingSection2,
+      {
+        highlights: [
+          hiringStatus,
+          pendingSection2.locator('[data-label="I-9 stage"]')
+        ]
+      }
     );
     await button(pendingSection2, 'Hired').click();
     const pendingReview = pendingSection2.getByRole('dialog', {
@@ -705,16 +806,28 @@ story(
       'Maya may begin working with Ina on her authorized start date. Her card shows the updated Section 2 deadline of Friday, January 15 and directs her to HR to present her documents.',
       card.getByRole('heading', { name: 'Cleared to Work' })
     );
-    await action(hr, id, 'Record Section 2 certified', async (f) => {
-      assert.ok(await f.getByRole('checkbox').isChecked());
-      await r.capture(
-        hr,
-        'Tatyana · HR',
-        'Record Section 2 certification',
-        'Once the employer certifies Section 2 in the UNC process, Tatyana records the certification for Maya’s paid appointments this term.',
-        f
-      );
-    });
+    await action(
+      hr,
+      id,
+      'Record Section 2 certified',
+      async (f) => {
+        assert.ok(await f.getByRole('checkbox').isChecked());
+        await r.capture(
+          hr,
+          'Tatyana · HR',
+          'Record Section 2 certification',
+          'Once the employer certifies Section 2 in the UNC process, Tatyana records the certification for Maya’s paid appointments this term.',
+          f,
+          {
+            highlights: [
+              f.getByRole('checkbox'),
+              button(f, 'Confirm Record Section 2 certified')
+            ]
+          }
+        );
+      },
+      captureStageMenu
+    );
     await maya.reload();
     await state(maya, id, 'Student Accepted');
     assert.equal(await dates.count(), 0);
@@ -729,21 +842,45 @@ story(
     );
     await button(hr, 'Remove Missing position number or ePAR filter').click();
     const certifiedJob = await state(hr, id, 'Student Accepted');
-    await certifiedJob
-      .getByRole('textbox', { name: /Position number for/ })
-      .fill('000731');
-    await certifiedJob
-      .getByRole('textbox', { name: /ePAR for/ })
-      .fill('EP-211');
+    const certifiedStage = certifiedJob.getByText('Section 2 certified', {
+      exact: true
+    });
+    await r.capture(
+      hr,
+      'Tatyana · HR',
+      'Verify Section 2 on the appointment',
+      'The I-9 is certified. The COMP 211 appointment shows Student Accepted while HR finishes hiring.',
+      certifiedJob,
+      { highlights: [hiringStatus, certifiedStage] }
+    );
+    const position = certifiedJob.getByRole('textbox', {
+      name: /Position number for/
+    });
+    const epar = certifiedJob.getByRole('textbox', { name: /ePAR for/ });
+    const save = button(hr, 'Save 1 appointment');
+    await position.fill('000731');
+    await epar.fill('EP-211');
     await r.capture(
       hr,
       'Tatyana · HR',
       'Save Maya’s position number and ePAR',
       'Tatyana checks the two values on Maya’s row and chooses Save 1 appointment.',
-      button(hr, 'Save 1 appointment')
+      save,
+      {
+        frame: hr.getByLabel('HR appointments', { exact: true }),
+        highlights: [position, epar, save]
+      }
     );
-    await button(hr, 'Save 1 appointment').click();
-    await hr.getByText('Saved 1 of 1 appointments.').waitFor();
+    await save.click();
+    const saved = hr.getByText('Saved 1 of 1 appointments.', { exact: true });
+    await r.capture(
+      hr,
+      'Tatyana · HR',
+      'Check the payroll save confirmation',
+      'The Appointments tab confirms that Maya’s payroll identifiers were saved.',
+      saved,
+      { frame: 'text' }
+    );
     await hr.reload();
     await (await state(hr, id, 'Student Accepted'))
       .getByText('Section 2 certified', { exact: true })
@@ -760,6 +897,15 @@ story(
         .inputValue(),
       'EP-211'
     );
+    const hired = button(certifiedJob, 'Hired');
+    await r.capture(
+      hr,
+      'Tatyana · HR',
+      'Find Hired in the Mark Complete column',
+      'Tatyana opens Hired on the certified COMP 211 row after saving its payroll identifiers.',
+      hired,
+      { highlights: [hired] }
+    );
     await action(hr, id, 'Complete paid hiring', async (f) => {
       await checkHireReview(f, {
         stage: 'Section 2 certified',
@@ -772,7 +918,8 @@ story(
         'Tatyana · HR',
         'Confirm hiring for COMP 211',
         'After saving Maya’s payroll details, Tatyana selects Hired. She checks Section 2 certified, position number 000731, and ePAR EP-211, then selects Confirm Student Hired.',
-        f
+        f,
+        { highlights: [button(f, 'Confirm Student Hired')] }
       );
     });
     const completedJob = await state(hr, id, 'Hiring Completed');
@@ -809,7 +956,8 @@ story(
       'Tatyana · HR',
       'Verify the completed hire',
       'Maya’s HR row now shows Hiring Completed and Section 2 certified for COMP 211.',
-      completedJob
+      completedJob,
+      { highlights: [hiringStatus] }
     );
     row = await roster(ina, 1, 'Maya', 'Hiring Completed', paidUTA);
     await r.capture(

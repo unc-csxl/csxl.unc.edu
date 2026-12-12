@@ -17,13 +17,16 @@ const css = `
   .guide figure {min-width:0;display:flex;flex-direction:column;gap:1.5mm}
   .guide .frame {flex:1;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;background:#f8fafb;border:1px solid #d5e0e5;padding:2mm}
   .guide .frame img {width:auto;height:auto;max-width:100%;max-height:100%}
-  .guide .figures .menu-screen {flex:.75}
+  .guide .figures.strip {flex:none}
+  .guide .strip .frame img {width:100%}
   .guide .figures.stacked {flex-direction:column;gap:2.5mm}
   .guide .stacked figure,.guide .email-layout figure {display:grid;grid-template-columns:minmax(0,1fr) 47mm;gap:4mm;align-items:center}
   .guide .stacked .frame {height:100%}
   .guide .stacked .wide-screen {flex:.43}
   .guide figcaption {font-size:9.4pt;line-height:1.25}
-  .guide figcaption .address {margin:0.7mm 0 0;font-size:8.4pt;line-height:1.2;color:#3f5865}
+  .guide .legend {display:grid;grid-template-rows:repeat(4,auto);grid-auto-flow:column;grid-auto-columns:1fr;gap:1mm 6mm;list-style:none;counter-reset:callout;padding:0;margin:2mm 0 0;font-size:10pt}
+  .guide .legend li {counter-increment:callout;display:grid;grid-template-columns:5mm 1fr;gap:2mm;align-items:baseline}
+  .guide .legend li::before {content:counter(callout);border-radius:50%;background:#00575a;color:white;text-align:center;font:bold 9pt/5mm Arial,sans-serif}
   .guide .ref-table {width:100%;border-collapse:collapse;margin-top:2mm;font-size:11.2pt;line-height:1.32}
   .guide .ref-table th {text-align:left;color:white;background:#264f60}
   .guide .ref-table td,.guide .ref-table th {padding:2.1mm 3mm;vertical-align:top;border-bottom:1px solid #c7d6db}
@@ -75,7 +78,7 @@ function cover(guide) {
   return `<section id="contents" class="page guide cover">${header(guide.title, 1, guide.pageCount)}
     <div class="cover-body"><div><p class="cover-term">Spring 2027 · Teaching assistant hiring</p><h1>${escape(guide.title)}</h1><p class="introduction">${escape(guide.summary)}</p></div>
     <nav class="index" aria-label="Contents"><h2>Contents</h2>${entries}</nav></div>
-    <footer>Follow these steps after signing in to CSXL. Each screenshot shows a sample appointment or workflow and includes its browser URL from the test environment.</footer></section>`;
+    <footer>Screenshots use sample students and appointments.</footer></section>`;
 }
 
 function wideScreen({ png }) {
@@ -85,15 +88,8 @@ function wideScreen({ png }) {
 
 function figure(screen) {
   assert.ok(screen.png?.length, screen.heading);
-  const classes = [
-    screen.menuItem && 'menu-screen',
-    wideScreen(screen) && 'wide-screen'
-  ]
-    .filter(Boolean)
-    .join(' ');
-  return `<figure class="${classes}"><div class="frame"><img alt="${escape(screen.heading)}" src="data:image/png;base64,${screen.png.toString('base64')}"></div>
-    <figcaption><strong>${escape(screen.actor)}</strong> · ${escape(screen.caption)}
-    <div class="address"><b>Browser URL</b> <span>${escape(screen.url)}</span></div></figcaption></figure>`;
+  return `<figure class="${wideScreen(screen) ? 'wide-screen' : ''}"><div class="frame"><img alt="${escape(screen.heading)}" src="data:image/png;base64,${screen.png.toString('base64')}"></div>
+    <figcaption>${rich(screen.caption)}${screen.legend ? '<ol class="legend">' + screen.legend.map((label) => '<li><span>' + rich(label) + '</span></li>').join('') + '</ol>' : ''}</figcaption></figure>`;
 }
 
 function guidePage(guide, section, sectionNumber, p) {
@@ -104,15 +100,22 @@ function guidePage(guide, section, sectionNumber, p) {
     ? `<table class="ref-table"><thead><tr>${p.columns.map((s) => '<th scope="col">' + escape(s) + '</th>').join('')}</tr></thead><tbody>${p.table.map((row) => '<tr>' + row.map((s) => '<td>' + rich(s) + '</td>').join('') + '</tr>').join('')}</tbody></table>`
     : '';
   const figures = p.screens.map(figure).join('');
-  const stacked = p.screens.length > 1 && p.screens.some(wideScreen);
+  const needsWidth = p.screens.some(
+    (screen) => screen.menuItem || wideScreen(screen)
+  );
+  const layout = needsWidth
+    ? p.screens.length > 1
+      ? ' stacked'
+      : ' strip'
+    : '';
   const visual = p.letter
     ? `<div class="email-layout">${figures}<div class="letter"><h3>Sample email</h3>${p.letter.map((s) => '<p>' + rich(s) + '</p>').join('')}</div></div>`
     : figures
-      ? `<div class="figures${stacked ? ' stacked' : ''}">${figures}</div>`
+      ? `<div class="figures${layout}">${figures}</div>`
       : '';
   return `<section class="guide page" id="page-${p.number}">${header(guide.title, p.number, guide.pageCount)}
     <p class="eyeline">Section ${sectionNumber} · ${escape(section.title)}${p.subsection ? ' / ' + escape(p.subsection) : ''}</p>
-    <h2>${escape(p.title)}</h2>${p.warning ? '<p class="warning">' + escape(p.warning) + '</p>' : ''}${instructions}${table}${visual}</section>`;
+    <h2>${escape(p.title)}</h2>${p.intro ? '<p class="introduction">' + rich(p.intro) + '</p>' : ''}${p.warning ? '<p class="warning">' + escape(p.warning) + '</p>' : ''}${instructions}${table}${visual}</section>`;
 }
 
 export async function publishUserGuides(browser, guides) {

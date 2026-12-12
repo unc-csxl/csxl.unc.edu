@@ -162,7 +162,9 @@ export async function hrFromHome(browser, report) {
   const page = await actor(browser, 'Tatyana', '/');
   await page.waitForURL('**/welcome');
   const nav = page.locator('mat-nav-list');
-  const hiring = nav.getByText('Hiring', { exact: true });
+  const hiring = nav.locator('mat-list-item').filter({
+    has: page.getByText('Hiring', { exact: true })
+  });
   assert.equal(
     await nav.getByText('HR Onboarding', { exact: true }).count(),
     0
@@ -172,7 +174,8 @@ export async function hrFromHome(browser, report) {
     'Tatyana · HR',
     'Open Hiring from the home page',
     'Tatyana signs in and chooses Hiring under Administration.',
-    hiring
+    hiring,
+    { frame: page, highlights: [hiring] }
   );
   const adminRequests = [];
   const record = (req) => {
@@ -182,7 +185,8 @@ export async function hrFromHome(browser, report) {
   page.on('request', record);
   await hiring.click();
   await page.waitForURL('**/hiring/admin');
-  await page.getByRole('combobox', { name: 'Select Term' }).click();
+  const selectTerm = page.getByRole('combobox', { name: 'Select Term' });
+  await selectTerm.click();
   const term = page.getByRole('option', { name: 'Spring 2027', exact: true });
   await term.click();
   const onboarding = button(page, 'HR Onboarding');
@@ -191,7 +195,15 @@ export async function hrFromHome(browser, report) {
     'Tatyana · HR',
     'Open HR Onboarding for Spring 2027',
     'On the Hiring page, Tatyana selects Spring 2027 and clicks HR Onboarding. The button carries the selected term into the appointments list.',
-    onboarding
+    onboarding,
+    {
+      frame: [
+        hiring,
+        page.locator('mat-toolbar'),
+        page.locator('mat-card-header')
+      ],
+      highlights: [selectTerm, onboarding]
+    }
   );
   assert.equal(
     await page.getByRole('button', { name: 'Actions', exact: true }).count(),

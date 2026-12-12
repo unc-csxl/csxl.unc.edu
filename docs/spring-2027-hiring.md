@@ -95,6 +95,10 @@ uv run --project backend python -m backend.test.hiring_stories.run --guides
 
 The Payroll, Coordinator and Instructor guides in `artifacts/hiring-stories/guides/` use the same browser evidence, organized into role-specific instructions.
 
+Guide pages in `frontend/e2e/hiring-user-guides.mjs` reference a named Playwright capture and supply its reader-facing caption. To highlight controls, pass their locators in `highlights` on the capture. For a numbered tour, pass `callouts` as ordered pairs of locator and explanation. Each pair supplies both a screenshot marker and its printed legend entry.
+
+Set `frame` to the page, an enclosing element, or a list of visible controls to show together. Use `frame: 'text'` for a short confirmation message. Open table menus automatically include the triggering row and its column headings.
+
 | Runner option | Use |
 | --- | --- |
 | `--match 'next preferred applicant'` | Rerun a matching journey and generate a standalone excerpt in `artifacts/hiring-stories/excerpts/`. |

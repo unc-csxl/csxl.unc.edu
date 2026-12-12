@@ -444,8 +444,16 @@ const coordinator = {
             'In **Hiring Administration**, expand the current course. On the student’s row, choose **⋮ → Reassign Course**. Select the **Destination course** for this semester and choose **Reassign course**.',
             'For an open offer, the student reviews the new course and instructor contacts by the existing deadline. After acceptance, the original receipt carries over. The hiring level, pay and I-9 progress stay with the appointment.'
           ],
-          shot(41, 'Choose Reassign Course for Maya Student in COMP 211', 'Open the Actions menu on the assignment you want to move.'),
-          shot(41, 'Select the destination course', 'Check the destination course and section before saving.')
+          shot(
+            41,
+            'Choose Reassign Course for Maya Student in COMP 211',
+            'Open the Actions menu on the assignment you want to move.'
+          ),
+          shot(
+            41,
+            'Select the destination course',
+            'Check the destination course and section before saving.'
+          )
         ),
         page(
           'Verify a course reassignment',
@@ -453,7 +461,11 @@ const coordinator = {
             'Expand the destination course, find the student and open **View assignment history**. Each **Course reassigned** entry shows the previous and new courses, who made the move and when.',
             'A paid course move appears in **Payroll changes** once HR has worked on that appointment. HR claims the case and acknowledges the move. An earlier course move updates the offer or appointment directly.'
           ],
-          shot(41, 'Verify the course changes in assignment history', 'Maya’s history records the move before acceptance and the later move during onboarding.')
+          shot(
+            41,
+            'Verify the course changes in assignment history',
+            'Maya’s history records the move before acceptance and the later move during onboarding.'
+          )
         ),
         page(
           'Change hours before the student accepts',
@@ -735,7 +747,7 @@ export function userGuides(reports) {
       })
     }));
     assert.ok(
-      number <= guide.limit,
+      guide.limit === undefined || number <= guide.limit,
       guide.title + ' exceeds ' + guide.limit + ' pages'
     );
     return { ...guide, sections, pageCount: number };
@@ -746,24 +758,78 @@ const payroll = {
   key: 'payroll',
   persona: 'hr',
   title: 'Payroll Guide',
-  limit: 30,
   summary:
     'Process accepted paid TA appointments, record I-9 milestones and complete payroll changes for the selected semester.',
   sections: [
     section(
       'Getting started',
       page(
-        'Open HR Onboarding for the semester',
+        'Access HR Onboarding',
         [
-          'From the CSXL home page, choose **Administration → Hiring**. In **Select Term**, choose the semester, then select **HR Onboarding**.',
-          'Check the term in the onboarding header. Use **Appointments** for hiring, I-9 stages and payroll IDs. Use **Payroll changes** for changes to hours, resignations and follow-ups.'
+          'Sign in to CSXL at **csxl.unc.edu**. On the home page, find **Administration** in the left navigation menu and click **Hiring**.',
+          'On the Hiring Administration page, use **Select Term** to choose the semester you are processing. Click **HR Onboarding**.'
         ],
         shot(
           1,
+          'Open Hiring from the home page',
+          'Click **Hiring** under **Administration** in the left menu.'
+        ),
+        shot(
+          1,
           'Open HR Onboarding for Spring 2027',
-          'Select the term, then open HR Onboarding.'
+          'Choose **Spring 2027**, then click **HR Onboarding**.'
         )
       ),
+      page(
+        'Understand the HR Onboarding page',
+        [],
+        shot(
+          1,
+          'Tour the HR Onboarding page',
+          'Use the numbered controls to work with appointments in the selected semester.'
+        )
+      ),
+      {
+        ...page(
+          'Understand the appointment table',
+          [
+            'Each row represents one appointment. Match the student, course and hiring level before updating a row.'
+          ],
+          shot(
+            1,
+            'Find the accepted appointment',
+            'Read across Maya’s **COMP 211** row to see her progress and the actions available to HR.'
+          )
+        ),
+        columns: ['Column', 'What you can do or see'],
+        table: [
+          [
+            'Student / PID',
+            'Identify the student. Click the student’s name to open the appointment history.'
+          ],
+          [
+            'Course / level',
+            'Check the course and hiring level for this appointment.'
+          ],
+          [
+            'Hiring status',
+            'See how far the appointment has progressed through hiring.'
+          ],
+          [
+            'I-9 stage',
+            'Check the student’s I-9 progress and open the stage menu to record the next milestone.'
+          ],
+          [
+            'Position number',
+            'Enter the UNC position number assigned to this appointment.'
+          ],
+          ['ePAR', 'Enter the ePAR for this appointment.'],
+          [
+            'Mark Complete',
+            'Click Hired when HR is ready to confirm hiring for this appointment.'
+          ]
+        ]
+      },
       page(
         'Search and filter the appointment queue',
         [
@@ -775,101 +841,191 @@ const payroll = {
         shot(
           1,
           'Narrow the appointment queue',
-          'Choose criteria in the filter dialog.'
+          'Select the course, instructor and hiring status, then click **Apply filters**.'
         ),
         shot(
           1,
           'Find the accepted appointment',
-          'The applied filters identify Maya’s COMP 211 row.'
+          'Match the filtered result to Maya’s PID and her **COMP 211** appointment.'
         )
       )
     ),
     section(
       'Standard hiring workflow',
+      {
+        ...page('Meet Maya', [
+          '**Maya accepts** her TA offer in CSXL.',
+          '**HR** sends the I-9 invitation through UNC and records it in CSXL.',
+          '**Maya** signs Section 1. **HR** records her signature.',
+          '**An authorized preparer** certifies Section 2. **HR** records the certification.',
+          '**HR** enters the position number and ePAR for COMP 211.',
+          '**HR** confirms that hiring is complete for this appointment.'
+        ]),
+        intro:
+          'Maya is an undergraduate who has accepted a **10-hour-per-week TA position for COMP 211** through CSXL. She needs a new I-9 for this employment. Follow her accepted appointment through HR onboarding to **Hiring Completed**.'
+      },
       page(
-        '1. Locate the accepted appointment',
+        '1A. Locate the accepted appointment',
         [
-          'In **Appointments**, find Maya Student by PID. Check **COMP 211**, **10h UTA** and **Student Accepted**. The I-9 stage is **Needs review**.',
-          'Select the student’s name to review the release and dated acceptance. Close the history to return to the appointment.'
+          'Once the student accepts, open **Appointments** in HR Onboarding. Enter the student’s name or PID in **Search**. In this example, enter **Maya Student**.',
+          'Find **COMP 211 · 10h UTA** on Maya’s row. Verify that **Hiring status** reads **Student Accepted** and **I-9 stage** reads **Needs review**.'
         ],
+        shot(
+          1,
+          'Locate Maya by name on Appointments',
+          'Find Maya’s name and COMP 211 in the search results, then check the two status columns.'
+        )
+      ),
+      page(
+        '1B. Review the appointment history',
+        [
+          'To see when the offer was released and when Maya accepted it, click **Maya Student** in the **Student / PID** column.',
+          'Read the dated events in **Assignment history**. Click **Close history** to return to Appointments.'
+        ],
+        shot(
+          1,
+          'Open history from the student name',
+          'Click **Maya Student** on the COMP 211 row.'
+        ),
         shot(
           1,
           'Review the appointment before processing',
-          'Maya’s appointment history records her acceptance.'
+          'Find **Offer opened** and **Student accepted** in the history, then click **Close history**.'
         )
       ),
       page(
-        '2. Send and record the I-9 invitation',
+        '2A. Send the I-9 invitation through UNC',
         [
-          'Send the invitation through UNC’s electronic I-9 system. In CSXL, open **Needs review** in the I-9 stage column and choose **Record invitation sent**.',
-          'Enter the **First paid workday**. **Section 2 deadline** fills in three weekdays later. Keep it or enter the applicable date. Choose **Confirm Record invitation sent**.',
-          'Verify **Awaiting I-9 (Section 1)** in Hiring status and **Invitation sent** in I-9 stage.'
+          'Review Maya’s employment records. She needs a new I-9, so send her the invitation through **UNC’s electronic I-9 system**.',
+          'Return to **Appointments** in CSXL. On Maya’s COMP 211 row, click **Needs review** in the **I-9 stage** column and select **Record invitation sent**. CSXL only records the invitation. Maya receives the invitation email from UNC.'
         ],
-        shot(1, 'Choose Record invitation sent', 'Open the stage menu.'),
+        shot(
+          1,
+          'Choose Record invitation sent',
+          'Click **Needs review**, then select **Record invitation sent** on Maya’s row.'
+        )
+      ),
+      page(
+        '2B. Confirm the invitation and check the dates',
+        [
+          'Enter Maya’s **First paid workday**. CSXL suggests a **Section 2 deadline** three weekdays later. Review the date and adjust it if the applicable UNC deadline differs.',
+          'Click **Confirm Record invitation sent**. Check for **Awaiting I-9 (Section 1)** and **Invitation sent**. HR is now waiting for Maya to complete Section 1.'
+        ],
         shot(
           1,
           'Record the invitation sent through UNC',
-          'A January 11 start fills in a January 14 deadline.'
+          'Enter January 11 as the first paid workday and review the suggested January 14 deadline.'
+        ),
+        shot(
+          1,
+          'Verify the invitation on the appointment',
+          'Check that the row shows **Invitation sent** and Maya’s Section 1 due date.'
         )
       ),
       page(
-        '3. Record the Section 1 signature',
+        '3A. Record Maya’s Section 1 signature',
         [
-          'Verify the employee’s signature in the UNC I-9 system. In CSXL, open the **Invitation sent** menu and select **Record Section 1 signed**.',
-          'Review the confirmation and the Section 2 deadline. In this example HR changes the deadline to January 15. Confirm the signature.',
-          'On Maya’s row, verify **Awaiting I-9 (Section 2)**, **Section 1 signed** and the deadline. The student can also see the outstanding deadline in My TA offers.'
+          'After Maya completes and signs Section 1, verify her signature in **UNC’s electronic I-9 system**.',
+          'Return to **Appointments** in CSXL and find Maya’s row. In the **I-9 stage** column, click **Invitation sent** and select **Record Section 1 signed**.'
+        ],
+        shot(
+          1,
+          'Choose Record Section 1 signed',
+          'Open **Invitation sent** on Maya’s row and select **Record Section 1 signed**.'
+        )
+      ),
+      page(
+        '3B. Confirm completion of Section 1',
+        [
+          'Review the first paid workday and Section 2 deadline. Adjust the dates if needed. HR updates the deadline to **January 15** in this example.',
+          'Make sure the box confirming Maya signed Section 1 in UNC’s system is checked, then click **Confirm Record Section 1 signed**. Verify **Awaiting I-9 (Section 2)**, **Section 1 signed** and the deadline on her row.',
+          'Maya and her instructor can now see that she is cleared to begin work on her authorized appointment start date. Section 2 and the remaining hiring paperwork are still due.'
         ],
         shot(
           1,
           'Record Maya’s Section 1 signature',
-          'Review the deadline before confirming.'
+          'Check the signature confirmation and click **Confirm Record Section 1 signed**.'
         ),
         shot(
           1,
           'Check work clearance after Section 1',
-          'The appointment now awaits Section 2.'
+          'Find **Section 1 signed** and the January 15 Section 2 deadline on Maya’s row.'
         )
       ),
       page(
-        '4. Record Section 2 certification',
+        '4A. Record Section 2 certification',
         [
-          'Verify that an authorized preparer certified Section 2 in the UNC I-9 system. Open **Section 1 signed** on Maya’s row and choose **Record Section 2 certified**.',
-          'Check the certification statement, confirm, and return to the row. The I-9 stage reads **Section 2 certified**. The hiring status returns to **Student Accepted** until HR confirms this appointment.'
+          'Once an authorized preparer completes and certifies Section 2 in UNC’s electronic I-9 system, verify that certification.',
+          'In **Appointments**, locate Maya’s COMP 211 row. Click **Section 1 signed** in the **I-9 stage** column and choose **Record Section 2 certified**.'
+        ],
+        shot(
+          1,
+          'Choose Record Section 2 certified',
+          'Open **Section 1 signed** and select **Record Section 2 certified**.'
+        )
+      ),
+      page(
+        '4B. Confirm Section 2 certification',
+        [
+          'Review the confirmation window. Make sure the box confirming that an authorized preparer certified Section 2 in UNC’s system is checked. Click **Confirm Record Section 2 certified**.',
+          'Verify **Section 2 certified** on the row. The hiring status returns to **Student Accepted** because Maya’s I-9 is complete and her accepted COMP 211 appointment is waiting for HR’s final hiring confirmation.'
         ],
         shot(
           1,
           'Record Section 2 certification',
-          'Record the employer certification.'
+          'Confirm the employer’s certification, then click **Confirm Record Section 2 certified**.'
+        ),
+        shot(
+          1,
+          'Verify Section 2 on the appointment',
+          'Read **Student Accepted** alongside **Section 2 certified** on the same appointment.'
         )
       ),
       page(
         '5. Enter and save position number and ePAR',
         [
-          'Enter the **Position number** and **ePAR** for this student and course as each becomes available. Preserve leading zeros. You may edit several appointments before saving.',
-          'Choose **Save 1 appointment** or the corresponding multi-row save button. Check the saved count and reopen the queue to verify the values. Maya’s saved identifiers are **000731** and **EP-211**.'
+          'Enter payroll information as it becomes available, including while the I-9 is in progress. Each appointment has its own identifiers, even when a student holds several jobs.',
+          'Find Maya’s COMP 211 appointment. Enter **000731** in **Position number** and **EP-211** in **ePAR**. Preserve leading zeros.',
+          'Click **Save 1 appointment** and check the saved count. You can edit several rows before saving them together.'
         ],
         shot(
           1,
           'Save Maya’s position number and ePAR',
-          'Maya’s two identifiers are entered on the certified COMP 211 row.'
-        )
-      ),
-      page(
-        '6. Confirm that the student is hired',
-        [
-          'Choose **Hired** in the **Mark Complete** column. Review the saved I-9 status, position number and ePAR for this appointment. Save pending payroll edits in the table first if they should appear here.',
-          'A missing field appears in red. An unverified I-9 blocks confirmation. Section 2 certification or confirmation of an existing I-9 enables it. A missing payroll ID is flagged and can be entered later.',
-          'Select **Confirm Student Hired**. Verify **Hiring Completed** on the same appointment.'
-        ],
-        shot(
-          1,
-          'Confirm hiring for COMP 211',
-          'Review the saved record and confirm.'
+          'Enter both identifiers on Maya’s row, then click **Save 1 appointment**.'
         ),
         shot(
           1,
+          'Check the payroll save confirmation',
+          'Look for **Saved 1 of 1 appointments** above the table.'
+        )
+      ),
+      page(
+        '6A. Mark Maya as hired',
+        [
+          'Once HR has completed the hiring requirements for Maya’s COMP 211 appointment, find her on **Appointments**. In the **Mark Complete** column, click **Hired**.',
+          'Review **Section 2 certified**, position number **000731** and ePAR **EP-211** in the confirmation window. Click **Confirm Student Hired**.'
+        ],
+        shot(
+          1,
+          'Find Hired in the Mark Complete column',
+          'Click **Hired** at the right of Maya’s appointment row.'
+        ),
+        shot(
+          1,
+          'Confirm hiring for COMP 211',
+          'Check the saved details for COMP 211, then click **Confirm Student Hired**.'
+        )
+      ),
+      page(
+        '6B. Verify hiring completion',
+        [
+          'Find the green **Hiring Completed** badge on Maya’s COMP 211 row. Her I-9 stage remains **Section 2 certified**, and her saved position number and ePAR are visible.',
+          'Maya can see the completed hire in **My TA Offers**. Her instructor can see it on the course roster, and the coordinator can see it in Hiring Administration.'
+        ],
+        shot(
+          1,
           'Verify the completed hire',
-          'The COMP 211 row now reads Hiring Completed.'
+          'Verify **Hiring Completed** beside **Section 2 certified**, **000731** and **EP-211**.'
         )
       )
     ),
@@ -877,6 +1033,18 @@ const payroll = {
       'Exceptions and additional hiring scenarios',
       ...group(
         'Variations on the standard workflow',
+        page(
+          'When the hiring confirmation flags missing information',
+          [
+            'Click **Hired** to review what is on file. If the I-9 still needs verification, **Confirm Student Hired** is disabled. Click **Cancel**, verify the milestone in UNC’s I-9 system, then record Section 2 certification or confirm an existing I-9 in CSXL.',
+            'A missing position number or ePAR appears in red. Return to the table to enter and save available identifiers. With a verified I-9, you can confirm hiring and enter an outstanding payroll identifier later.'
+          ],
+          shot(
+            1,
+            'Review an appointment before I-9 verification',
+            'The I-9 still reads **Section 1 signed**. Click **Cancel** to return to the row and record the remaining milestone once UNC has certified it.'
+          )
+        ),
         page(
           'An existing UNC I-9 covers the student',
           [
@@ -973,8 +1141,16 @@ const payroll = {
             'In **HR Onboarding → Payroll changes**, find the **Course reassignment** for the student. It appears when a paid appointment moves after HR work has begun. Select **Claim**, then **Confirm Claim**.',
             'Compare **Previous course** and **New course**, then select **Acknowledge course change**. The student’s acceptance and hiring level carry over. Use **Include resolved cases** to see who acknowledged the move and when.'
           ],
-          shot(41, 'Claim the course reassignment', 'The unclaimed case identifies the previous and new courses.'),
-          shot(41, 'Acknowledge the course reassignment', 'The case owner can acknowledge the move.')
+          shot(
+            41,
+            'Claim the course reassignment',
+            'The unclaimed case identifies the previous and new courses.'
+          ),
+          shot(
+            41,
+            'Acknowledge the course reassignment',
+            'The case owner can acknowledge the move.'
+          )
         ),
         page(
           'Process a change in paid hours',

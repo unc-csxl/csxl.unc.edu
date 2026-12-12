@@ -26,39 +26,115 @@ const guideRegions = [
   '@aria-label="Course hiring roster"'
 ].join(' or ');
 
-async function guideScreenshot(page, focus, menuItem, options) {
-  if (menuItem) {
-    // Include the menu's on-screen context and keep small menu text at a natural scale.
-    const menu = focus.locator('xpath=ancestor::*[@role="menu"][1]');
-    const box = await menu.boundingBox();
-    assert.ok(box, 'The highlighted menu must be visible');
-    const viewport = page.viewportSize();
-    const width = Math.min(
-      viewport.width,
-      Math.max(420, Math.ceil(box.width + 96))
-    );
-    const height = Math.min(
-      viewport.height,
-      Math.max(200, Math.ceil(box.height + 92))
-    );
-    const x = Math.max(
-      0,
-      Math.min(
-        viewport.width - width,
-        Math.round(box.x + (box.width - width) / 2)
-      )
-    );
-    const y = Math.max(
-      0,
-      Math.min(
-        viewport.height - height,
-        Math.round(box.y + (box.height - height) / 2)
-      )
-    );
-    return page.screenshot({ ...options, clip: { x, y, width, height } });
-  }
+async function menuContext(page, item) {
+  // Material renders the menu outside the table. Frame both the open menu and
+  // the row that opened it, including the headers that explain the row.
+  const menu = item.locator('xpath=ancestor::*[@role="menu"][1]');
+  const trigger = page.locator(
+    `[aria-controls="${await menu.getAttribute('id')}"]`
+  );
+  const row = trigger.locator('xpath=ancestor::tr[1]');
+  const header = trigger.locator('xpath=ancestor::table[1]/thead');
+  return (await row.count())
+    ? [menu, row, ...(await header.all())]
+    : [menu, trigger];
+}
+
+function paddedClip(page, boxes) {
+  assert.ok(boxes.every(Boolean), 'The screenshot context must be visible');
+  const viewport = page.viewportSize();
+  const x = Math.max(0, Math.floor(Math.min(...boxes.map((b) => b.x))) - 12);
+  const y = Math.max(0, Math.floor(Math.min(...boxes.map((b) => b.y))) - 12);
+  const right = Math.ceil(Math.max(...boxes.map((b) => b.x + b.width))) + 12;
+  const bottom = Math.ceil(Math.max(...boxes.map((b) => b.y + b.height))) + 12;
+  return {
+    x,
+    y,
+    width: Math.min(right, viewport.width) - x,
+    height: Math.min(bottom, viewport.height) - y
+  };
+}
+
+async function guideScreenshot(page, focus, menuItem, options, guide) {
   const region = focus.locator(`xpath=ancestor-or-self::*[${guideRegions}][1]`);
-  return ((await region.count()) ? region : page).screenshot(options);
+  const frame =
+    guide.frame ??
+    (menuItem
+      ? await menuContext(page, focus)
+      : (await region.count())
+        ? region
+        : page);
+  let source = page;
+  if (Array.isArray(frame)) {
+    options.clip = paddedClip(
+      page,
+      await Promise.all(frame.map((el) => el.boundingBox()))
+    );
+  } else if (frame === 'text') {
+    // A block-level notice can span the table even when it contains just a few words.
+    const bounds = await focus.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().toJSON();
+    });
+    options.clip = paddedClip(page, [bounds]);
+  } else if (frame !== page) {
+    await frame.scrollIntoViewIfNeeded();
+    source = frame;
+  }
+  const numbered = Boolean(guide.callouts);
+  const targets = numbered
+    ? guide.callouts.map(([target]) => target)
+    : (guide.highlights ?? (menuItem ? [focus] : []));
+  if (!targets.length) return source.screenshot(options);
+
+  const boxes = await Promise.all(
+    targets.map((target) => target.boundingBox())
+  );
+  assert.ok(
+    boxes.every(Boolean),
+    'Each guide highlight needs a visible control'
+  );
+  // A manual popover puts the ink above native modal dialogs as well as CDK
+  // overlays. It never receives pointer events or alters the app's layout.
+  const overlay = await page.evaluateHandle(
+    ({ boxes, numbered }) => {
+      const layer = document.createElement('div');
+      layer.popover = 'manual';
+      layer.setAttribute('aria-hidden', 'true');
+      layer.style.cssText =
+        'position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;pointer-events:none;overflow:hidden';
+      for (const [i, box] of boxes.entries()) {
+        const mark = document.createElement('div');
+        mark.style.cssText =
+          'position:absolute;box-sizing:border-box;border:3px solid #007579;border-radius:4px;box-shadow:0 0 0 2px white,inset 0 0 0 1px white';
+        Object.assign(mark.style, {
+          left: box.x - 2 + 'px',
+          top: box.y - 2 + 'px',
+          width: box.width + 4 + 'px',
+          height: box.height + 4 + 'px'
+        });
+        if (numbered) {
+          const badge = document.createElement('b');
+          badge.textContent = String(i + 1);
+          badge.style.cssText =
+            'position:absolute;left:-11px;top:-15px;width:24px;height:24px;border-radius:50%;background:#00575a;color:white;box-shadow:0 0 0 2px white;text-align:center;font:bold 17px/24px Arial,sans-serif';
+          mark.append(badge);
+        }
+        layer.append(mark);
+      }
+      document.body.append(layer);
+      layer.showPopover();
+      return layer;
+    },
+    { boxes, numbered }
+  );
+  try {
+    return await source.screenshot(options);
+  } finally {
+    await overlay.evaluate((el) => el.remove());
+    await overlay.dispose();
+  }
 }
 
 export const escape = (s) =>
@@ -185,9 +261,12 @@ export class Report {
    * @param {string} heading
    * @param {string} narrative
    * @param {import('playwright').Locator} focus
+   * @param {{frame?: import('playwright').Locator | import('playwright').Locator[] | import('playwright').Page | 'text',
+   *   highlights?: import('playwright').Locator[],
+   *   callouts?: [import('playwright').Locator, string][]}} guide
    * @returns {Promise<void>}
    */
-  async capture(page, actor, heading, narrative, focus) {
+  async capture(page, actor, heading, narrative, focus, guide = {}) {
     await focus.waitFor({ state: 'visible' });
     const url = page.url();
     assert.equal(new URL(url).origin, process.env.HIRING_STORY_ORIGIN);
@@ -198,6 +277,12 @@ export class Report {
       narrative,
       url
     };
+    if (guide.callouts) step.legend = guide.callouts.map(([, label]) => label);
+    for (const target of guide.highlights ??
+      guide.callouts?.map(([el]) => el) ??
+      []) {
+      await target.waitFor({ state: 'visible' });
+    }
     if (output) {
       await page.waitForLoadState('networkidle');
       await page.evaluate(() => document.fonts.ready);
@@ -224,10 +309,8 @@ export class Report {
         animations: 'disabled',
         style: menuItem ? menuPointerStyle : undefined
       };
-      // In the compact guides, capture dialogs, menus and tables at their actual
-      // bounds. Keep the surrounding page for navigation and dashboard views.
       step.png = process.env.HIRING_USER_GUIDES
-        ? await guideScreenshot(page, focus, menuItem, options)
+        ? await guideScreenshot(page, focus, menuItem, options, guide)
         : await page.screenshot(options);
     }
     this.steps.push(step);
