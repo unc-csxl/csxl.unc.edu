@@ -739,6 +739,7 @@ export function registerEdgeCases(story) {
         'Resolve',
         payrollNote('Original last working day recorded under EP-019.')
       );
+      await expectWorkBadge(hr, 'Payroll changes, 0 unresolved', /^✓/);
       await lead.goto(adminPath);
       await lead.getByLabel('Include resolved cases').check();
       const closedCase = lead.locator('[data-case="' + caseId + '"]');
@@ -761,9 +762,10 @@ export function registerEdgeCases(story) {
           f
         );
       });
-      await hr.reload();
+      await hr.evaluate(() => window.dispatchEvent(new Event('focus')));
       const item = hr.locator('[data-case="' + caseId + '"]');
       await item.getByText('Open', { exact: true }).waitFor();
+      await expectWorkBadge(hr, 'Payroll changes, 1 unresolved', /^1/);
       await r.capture(
         hr,
         'Tatyana · HR',
@@ -1476,7 +1478,7 @@ export function registerEdgeCases(story) {
         async (form) => {
           await form
             .getByLabel('Destination course')
-            .selectOption({ label: 'COMP 210-001' });
+            .selectOption({ label: 'COMP 210-001 (Ina Instructor)' });
           await r.capture(
             lead,
             'Cece · hiring coordinator',
@@ -1501,10 +1503,22 @@ export function registerEdgeCases(story) {
       await expectWorkBadge(hr, 'Payroll changes, 0 unresolved', /^✓/);
       await action(hr, id, 'Initiate I-9');
       await course(lead, '210');
-      const { case_id } = await action(lead, id, 'Reassign Course', (form) =>
-        form
-          .getByLabel('Destination course')
-          .selectOption({ label: 'COMP 301-001' })
+      const { case_id } = await action(
+        lead,
+        id,
+        'Reassign Course',
+        async (form) => {
+          const destination = form.getByLabel('Destination course');
+          await destination
+            .getByRole('option', {
+              name: 'COMP 211-001, COMP 211-002 (Cole Instructor, Ina Instructor)',
+              exact: true
+            })
+            .waitFor({ state: 'attached' });
+          await destination.selectOption({
+            label: 'COMP 301-001 (Ina Instructor)'
+          });
+        }
       );
       await course(lead, '301');
       const row = await state(lead, id, 'Awaiting I-9');
@@ -1546,6 +1560,8 @@ export function registerEdgeCases(story) {
         item
       );
       await caseAction(hr, case_id, 'Claim');
+      await item.getByText('Claimed', { exact: true }).waitFor();
+      await expectWorkBadge(hr, 'Payroll changes, 1 unresolved', /^1/);
       await r.capture(
         hr,
         'Tatyana · HR',
@@ -1553,11 +1569,25 @@ export function registerEdgeCases(story) {
         'Tatyana claimed the change and compares the previous and new courses.',
         item
       );
+      // A coordinator adds work while HR has the claimed reassignment open.
+      await history.getByRole('button', { name: 'Close' }).click();
+      const { case_id: levelCase } = await action(
+        lead,
+        id,
+        'Change Hiring Level',
+        (form) => fillTerms(form, halfUTA)
+      );
+      await hr.getByLabel('Include resolved cases').check();
+      await hr.locator('[data-case="' + levelCase + '"]').waitFor();
+      await expectWorkBadge(hr, 'Payroll changes, 2 unresolved', /^2/);
       await button(item, 'Acknowledge course change').click();
       await hr
         .getByRole('status')
         .filter({ hasText: 'Course change acknowledged' })
         .waitFor();
+      await item.getByText('Acknowledged', { exact: true }).waitFor();
+      await expectWorkBadge(hr, 'Payroll changes, 1 unresolved', /^1/);
+      await processLevelChange(hr, levelCase);
       await expectWorkBadge(hr, 'Payroll changes, 0 unresolved', /^✓/);
       await appointmentsTab.click();
       await placement(hr, id).getByText('COMP 301', { exact: true }).waitFor();

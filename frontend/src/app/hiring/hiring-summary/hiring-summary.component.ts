@@ -4,6 +4,7 @@ import {
   effect,
   inject,
   signal,
+  viewChild,
   WritableSignal
 } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
@@ -22,6 +23,7 @@ import {
   HiringAssignmentSummaryOverview
 } from '../hiring.models';
 import { PageEvent } from '@angular/material/paginator';
+import { ChangeQueueComponent } from '../offers/change-queue.component';
 import {
   HRWorkCounts,
   OfferWorkflowService
@@ -41,6 +43,7 @@ const DEFAULT_PAGINATION_PARAMS = {
 
 @Component({
   selector: 'app-hiring-summary',
+  host: { '(window:focus)': 'refreshWork()' },
   templateUrl: './hiring-summary.component.html',
   styleUrl: './hiring-summary.component.scss',
   standalone: false
@@ -63,6 +66,7 @@ export class HiringSummaryComponent {
   );
 
   protected payrollTab = signal(false);
+  private readonly payrollQueue = viewChild(ChangeQueueComponent);
   protected queryParams = signal(convertToParamMap({}));
   protected appointmentQuery = computed(
     () => readAppointmentQuery(this.queryParams(), this.canManageHr()),
@@ -96,6 +100,15 @@ export class HiringSummaryComponent {
 
   protected refreshCounts(): void {
     this.countsRevision.update((n) => n + 1);
+  }
+
+  protected refreshWork(): void {
+    const queue = this.payrollQueue();
+    if (queue && !queue.busy && !queue.caseId) {
+      void queue.load();
+    } else {
+      this.refreshCounts();
+    }
   }
 
   /** Effect that updates the hiring data when the selected term changes. */

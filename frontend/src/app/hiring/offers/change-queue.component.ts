@@ -25,7 +25,7 @@ import {
   styleUrls: ['./offers.css', './change-queue.component.css']
 })
 export class ChangeQueueComponent {
-  readonly changed = output<void>();
+  readonly reloaded = output<void>();
   termId = input.required<string>();
   refresh = input(0);
   @Input() audience: 'lead' | 'hr' = 'hr';
@@ -60,7 +60,11 @@ export class ChangeQueueComponent {
         term_id: term,
         status: this.showResolved() ? '' : 'Open,Acknowledged'
       });
-      if (request === this.request) this.queue = queue;
+      if (request === this.request) {
+        this.queue = queue;
+        // Opening the tab already requests counts. Later loads can reveal new work.
+        if (request > 1) this.reloaded.emit();
+      }
     } catch (e) {
       if (request === this.request) this.error = message(e);
     }
@@ -96,7 +100,6 @@ export class ChangeQueueComponent {
         revision: change.case_revision,
         action
       });
-      this.changed.emit();
       const result =
         action === 'Mark as Processed'
           ? 'Payroll change processed'
@@ -196,7 +199,6 @@ export class ChangeQueueComponent {
           ...(this.date ? { follow_up_on: this.date } : {})
         });
       this.caseId = 0;
-      this.changed.emit();
       await this.load();
     } catch (e) {
       this.error = message(e);

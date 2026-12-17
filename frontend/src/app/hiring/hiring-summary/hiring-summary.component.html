@@ -87,7 +87,7 @@
               ><hiring-change-queue
                 [termId]="selectedTermId()!"
                 [showResolved]="queryParams().get('resolved') === 'true'"
-                (changed)="refreshCounts()"
+                (reloaded)="refreshCounts()"
                 (showResolvedChange)="selectResolved($event)"
             /></ng-template>
           </mat-tab>

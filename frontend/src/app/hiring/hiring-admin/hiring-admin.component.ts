@@ -106,15 +106,22 @@ export class HiringAdminComponent {
         (site) =>
           site.instructors.length && site.instructors.every((i) => i.email)
       )
-      .map((site) => ({
-        id: site.course_site_id,
-        label: site.sections
+      .map((site) => {
+        const sections = site.sections
           .map(
             (s) => `${s.subject_code} ${s.course_number}-${s.section_number}`
           )
           .sort()
-          .join(', ')
-      }))
+          .join(', ');
+        const instructors = site.instructors
+          .map((i) => `${i.first_name} ${i.last_name}`.trim())
+          .sort()
+          .join(', ');
+        return {
+          id: site.course_site_id,
+          label: `${sections} (${instructors})`
+        };
+      })
       .sort((a, b) =>
         a.label.localeCompare(b.label, undefined, { numeric: true })
       )
