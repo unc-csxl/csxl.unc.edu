@@ -148,12 +148,15 @@
           <mat-icon class="mr-4!" matListItemIcon>code</mat-icon>
           <div class="flex-1">
             <div matListItemTitle>Developer Mode</div>
-            <p class="text-sm">Show Developer under Other on this device.</p>
+            <p class="text-sm">
+              Show Developer under Other on all your devices.
+            </p>
           </div>
           <mat-slide-toggle
             aria-label="Developer Mode"
             [checked]="profileService.developerMode()"
-            (change)="profileService.setDeveloperMode($event.checked)" />
+            [disabled]="savingDeveloperMode()"
+            (change)="changeDeveloperMode($event)" />
         </div>
       }
     </mat-list>

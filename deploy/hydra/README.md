@@ -1,13 +1,19 @@
 # CloudApps rollout for Sign in with CSXL
 
-Merging the code leaves the feature off. Apply these resources separately in the production project. There is no change to the main image build, default Compose file, staging setup or CSXL database schema.
+Merging the code leaves the feature off. Apply these resources separately in the production project. The main image build and default Compose file stay unchanged. Development and staging need no Hydra configuration.
+
+## CSXL database upgrade
+
+Apply Alembic revision [`d9c74b28f613`](../../backend/migrations/versions/d9c74b28f613_user_developer_mode.py) to each existing Alembic-managed CSXL database before deploying this version, even if Hydra stays disabled. From the repository root with the target CSXL database configured, run `uv run --project backend alembic upgrade head`. This adds a non-null boolean `user.developer_mode` with a database default of false for existing and new accounts. The Hydra migration container only manages the separate issuer database.
+
+Disabling OAuth preserves the preference. For a code rollback, the older application can ignore this column. Downgrading the migration removes the stored preferences, so only do so after rolling back the application.
 
 ## Design
 
 * Hydra owns authorization codes, PKCE, clients, secret hashes, grants, opaque tokens, signing keys and discovery. The app database is never opened by Hydra. One issuer must be dedicated to this CSXL instance.
 * A separate Deployment runs one Hydra process and a small Caddy proxy. Only the proxy can reach the loopback listeners. The re-encrypt Route selects port `public` (8443). The private HTTPS listener on 8445 requires a separate service credential for admin requests. The two probe paths are unauthenticated. There is no admin Route. Same-project network policies can be additive, so port isolation alone would be insufficient.
 * The existing CSXL /auth and Shibboleth path handles sign-in. Only an opaque challenge in the current browser tab survives the fixed return to /connect/resume. CSXL uses registered_user for management, login and consent. FastAPI checks the current account, callback and displayed registration again on submission. At UserInfo it introspects an access token, then loads the current profile and returns only the documented fields.
-* The registered developer's CSXL ID is Hydra's owner. The registration UI uses a per-account browser preference. Anyone with a registered CSXL account can use the registration API when enabled. The normal limit is 20 clients per owner, checked before creation. This check is not an atomic abuse quota. Only the owner may edit or reset. A different user must have `oauth.delete` on `oauth/<client UUID>` to take down an app with `DELETE /api/oidc/apps/{client_id}`. No new grants or roles are seeded.
+* The registered developer's CSXL ID is Hydra's owner. Developer Mode is an account preference returned only on the private profile. A signed-in user can change their own setting with `PATCH /api/profile`. Ordinary profile edits preserve it. Anyone with a registered CSXL account can use the registration API when enabled. The normal limit is 20 clients per owner, checked before creation. This check is not an atomic abuse quota. Only the owner may edit or reset. A different user must have `oauth.delete` on `oauth/<client UUID>` to take down an app with `DELETE /api/oidc/apps/{client_id}`. No new grants or roles are seeded.
 * One steady pod requests 120m CPU and 160 MiB, with limits of 700m and 640 MiB. A daily janitor pod temporarily adds requests of 50m and 64 MiB, limits of 250m and 256 MiB. No additional PVC is included. Budget database storage separately. These are starting allocations, not load-test results. A single replica with Recreate means brief OAuth downtime on restart. An issuer outage leaves regular CSXL login independent.
 
 ## Preflight

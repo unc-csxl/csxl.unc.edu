@@ -4,8 +4,8 @@ This API is used to retrieve and update a user's profile."""
 
 from fastapi import APIRouter, Depends
 
-from ..models.user_details import ProfileDetails
-from .authentication import authenticated_pid
+from ..models.user_details import DeveloperModePreference, ProfileDetails
+from .authentication import authenticated_pid, registered_user
 from ..services import UserService
 from ..models import User, UnregisteredUser, ProfileForm
 
@@ -40,6 +40,16 @@ def read_profile(
         return user
     else:
         return UnregisteredUser(pid=pid, onyen=onyen)
+
+
+@api.patch("", status_code=204, tags=["Profile"])
+def update_developer_mode(
+    preference: DeveloperModePreference,
+    subject: User = Depends(registered_user),
+    user_svc: UserService = Depends(),
+) -> None:
+    """Save the signed-in account's Developer Mode without rewriting profile fields."""
+    user_svc.set_developer_mode(subject, preference.developer_mode)
 
 
 @api.put("", response_model=ProfileDetails, tags=["Profile"])

@@ -44,6 +44,7 @@ export interface Profile {
 
 export interface PersonalProfile extends Profile {
   pending_ta_offers: PendingTAOffer[];
+  developer_mode?: boolean;
 }
 
 export interface PublicProfile {
@@ -69,18 +70,10 @@ export class ProfileService {
     signal(undefined);
   public profile = this.profileSignal.asReadonly();
 
-  // A device-local navigation preference, never an authorization grant.
-  private developerPreference = signal(false);
-  readonly developerMode = computed(() =>
-    Boolean(this.profile()?.oauth_issuer && this.developerPreference())
-  );
-
-  setDeveloperMode(enabled: boolean): void {
-    const id = this.profile()?.id;
-    if (!id || !this.profile()?.oauth_issuer) return;
-    this.developerPreference.set(enabled);
-    localStorage.setItem('csxl.developer.' + id, String(enabled));
-  }
+  readonly developerMode = computed(() => {
+    const profile = this.profile();
+    return Boolean(profile?.oauth_issuer && profile.developer_mode);
+  });
 
   private profileSubject: Subject<PersonalProfile | undefined> =
     new ReplaySubject(1);
@@ -120,12 +113,22 @@ export class ProfileService {
   }
 
   private setProfile(profile: PersonalProfile | undefined) {
-    this.developerPreference.set(
-      !!profile?.oauth_issuer &&
-        localStorage.getItem('csxl.developer.' + profile.id) === 'true'
-    );
     this.profileSignal.set(profile);
     this.profileSubject.next(profile);
+  }
+
+  setDeveloperMode(enabled: boolean): Observable<void> {
+    const id = this.profile()?.id;
+    return this.http
+      .patch<void>('/api/profile', { developer_mode: enabled })
+      .pipe(
+        tap(() => {
+          const current = this.profile();
+          if (current && current.id === id) {
+            this.setProfile({ ...current, developer_mode: enabled });
+          }
+        })
+      );
   }
 
   put(profile: Profile) {

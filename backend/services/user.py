@@ -63,28 +63,38 @@ class UserService:
         Returns:
             UserDetails | None: The user or None if not found.
         """
-        query = select(UserEntity).where(UserEntity.pid == pid)
-        user_entity: UserEntity | None = self._session.scalar(query)
-        if user_entity is None:
-            return None
-        else:
-            user = user_entity.to_model()
-            user_fields = user.model_dump()
-            user_fields["permissions"] = self._permission.get_permissions(user)
-            user_details = UserDetails(**user_fields)
-            return user_details
+        entity = self._by_pid(pid)
+        return self._details(entity) if entity is not None else None
+
+    def _by_pid(self, pid: int) -> UserEntity | None:
+        return self._session.scalar(select(UserEntity).where(UserEntity.pid == pid))
+
+    def _details(self, entity: UserEntity) -> UserDetails:
+        user = entity.to_model()
+        return UserDetails(
+            **user.model_dump(), permissions=self._permission.get_permissions(user)
+        )
 
     def get_profile(self, pid: int) -> ProfileDetails | None:
         """Read the signed-in user's profile and open TA offer notices together."""
         from .academics.offer_records import pending_notices
 
-        user = self.get(pid)
-        if user is None:
+        entity = self._by_pid(pid)
+        if entity is None:
             return None
         return ProfileDetails(
-            **user.model_dump(),
-            pending_ta_offers=pending_notices(self._session, user.id),
+            **self._details(entity).model_dump(),
+            pending_ta_offers=pending_notices(self._session, entity.id),
+            developer_mode=entity.developer_mode,
         )
+
+    def set_developer_mode(self, subject: User, enabled: bool) -> None:
+        """Change only the signed-in user's navigation preference."""
+        entity = self._session.get(UserEntity, subject.id)
+        if entity is None:
+            raise ResourceNotFoundException("User not found")
+        entity.developer_mode = enabled
+        self._session.commit()
 
     def get_by_id(self, id: int) -> User:
         """Get a User by their id.

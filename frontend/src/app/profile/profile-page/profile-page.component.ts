@@ -7,7 +7,9 @@
  */
 
 import { HttpClient } from '@angular/common/http';
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
+import { MatSlideToggleChange } from '@angular/material/slide-toggle';
+import { finalize } from 'rxjs';
 import { ActivatedRoute, Route, Router } from '@angular/router';
 import { isAuthenticated } from 'src/app/gate/gate.guard';
 import { profileResolver } from '../profile.resolver';
@@ -35,6 +37,7 @@ export class ProfilePageComponent {
   };
 
   profile: Profile;
+  protected readonly savingDeveloperMode = signal(false);
   protected offerSummary$ = inject(HttpClient).get<{
     pending: number;
     historical: number;
@@ -66,6 +69,22 @@ export class ProfilePageComponent {
 
     /** Get bearer token from local storage. */
     this.token = `${localStorage.getItem('bearerToken')}`;
+  }
+
+  protected changeDeveloperMode(event: MatSlideToggleChange): void {
+    this.savingDeveloperMode.set(true);
+    this.profileService
+      .setDeveloperMode(event.checked)
+      .pipe(finalize(() => this.savingDeveloperMode.set(false)))
+      .subscribe({
+        error: () => {
+          event.source.checked = this.profileService.developerMode();
+          this.snackBar.open(
+            'Could not save Developer Mode. Try again.',
+            'Dismiss'
+          );
+        }
+      });
   }
 
   /** Display Bearer Token */

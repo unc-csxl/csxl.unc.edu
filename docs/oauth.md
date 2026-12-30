@@ -1,10 +1,10 @@
 # Sign in with CSXL
 
-This is an optional OpenID Connect provider for student applications. Normal CSXL development and staging need **no configuration, extra service or schema migration**. The existing UNC login, GitHub linking and delegated staging authentication still work independently.
+This is an optional OpenID Connect provider for student applications. Normal development and staging require no Hydra configuration or extra service. Existing CSXL databases need the standard Alembic upgrade for the new `user.developer_mode` column, even when Hydra is off. Fresh demo databases include it automatically. The existing UNC login, GitHub linking and delegated staging authentication still work independently.
 
 ## Register your app
 
-1. On an enabled CSXL site, open **Profile → Developer Mode**. The preference is local to this account and browser. It adds **Other → Developer** to the navigation.
+1. On an enabled CSXL site, open **Profile → Developer Mode**. This setting defaults to off. Turning it on adds **Other → Developer** whenever you sign in to your CSXL account, including on other browsers and devices. Refresh an already open tab to pick up the change.
 2. Select **New application**. Pick a name and explain why you need the profile. Both appear on the consent page.
 3. Choose **Web server** for a confidential backend. Save the one-time secret in your server's secret store. **Browser** is for a public client that cannot keep a secret. Both require PKCE.
 4. Register one to five exact HTTPS callbacks on the same origin, each with a path. Omit query strings, fragments and wildcards. For local apps, use a separate registration with an explicit port such as `http://localhost:8765/callback`. Only enter endpoints you control.
