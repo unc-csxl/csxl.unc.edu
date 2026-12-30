@@ -38,7 +38,7 @@ export class NavigationComponent implements OnInit, OnDestroy {
     public auth: AuthenticationService,
     public router: Router,
     protected permission: PermissionService,
-    private profileService: ProfileService,
+    protected profileService: ProfileService,
     private breakpointObserver: BreakpointObserver,
     protected navigationService: NavigationTitleService,
     protected navigationAdminGearService: NagivationAdminGearService,

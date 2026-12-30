@@ -11,6 +11,24 @@ const routes: Routes = [
   AboutComponent.Route,
   GateComponent.Route,
   {
+    path: 'developer',
+    title: 'Developer',
+    loadComponent: () =>
+      import('./oauth/developer.component').then((m) => m.DeveloperComponent)
+  },
+  {
+    path: 'connect/:step',
+    title: 'Sign in with CSXL',
+    loadComponent: () =>
+      import('./oauth/connect.component').then((m) => m.ConnectComponent)
+  },
+  {
+    path: 'connected-apps',
+    title: 'Connected apps',
+    loadComponent: () =>
+      import('./oauth/connected.component').then((m) => m.ConnectedComponent)
+  },
+  {
     path: 'signage',
     title: 'XL Signage',
     loadChildren: () =>

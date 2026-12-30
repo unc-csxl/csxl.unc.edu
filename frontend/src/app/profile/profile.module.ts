@@ -9,6 +9,7 @@
  * @license MIT
  */
 
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
@@ -44,6 +45,7 @@ import { PublicProfilePageComponent } from './public-profile-page/public-profile
   ],
   imports: [
     CommonModule,
+    MatSlideToggleModule,
     MatTabsModule,
     MatTableModule,
     MatCardModule,

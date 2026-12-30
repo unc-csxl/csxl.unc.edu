@@ -1,0 +1,86 @@
+# Sign in with CSXL
+
+This is an optional OpenID Connect provider for student applications. Normal CSXL development and staging need **no configuration, extra service or schema migration**. The existing UNC login, GitHub linking and delegated staging authentication still work independently.
+
+## Register your app
+
+1. On an enabled CSXL site, open **Profile → Developer Mode**. The preference is local to this account and browser. It adds **Other → Developer** to the navigation.
+2. Select **New application**. Pick a name and explain why you need the profile. Both appear on the consent page.
+3. Choose **Web server** for a confidential backend. Save the one-time secret in your server's secret store. **Browser** is for a public client that cannot keep a secret. Both require PKCE.
+4. Register one to five exact HTTPS callbacks on the same origin, each with a path. Omit query strings, fragments and wildcards. For local apps, use a separate registration with an explicit port such as `http://localhost:8765/callback`. Only enter endpoints you control.
+5. Copy the client ID and use the issuer and scopes shown under **Applications**. Edit the description or callbacks without changing the secret. Reset replaces it immediately. Delete retires the client and revokes its tokens. To change client type, create another app.
+
+| [Enable Developer Mode](images/oidc/profile.png) | [Manage applications](images/oidc/apps.png) |
+| --- | --- |
+| ![Developer Mode in profile and navigation](images/oidc/profile.png) | ![Application list with issuer and scopes](images/oidc/apps.png) |
+| [Register an app](images/oidc/register.png) | [Save the secret once](images/oidc/credentials.png) |
+| ![New application form](images/oidc/register.png) | ![Masked one-time credentials](images/oidc/credentials.png) |
+| [Update, reset or delete](images/oidc/manage.png) | [Review consent](images/oidc/consent.png) |
+| ![Application settings](images/oidc/manage.png) | ![Consent screen with developer, purpose, profile and destination](images/oidc/consent.png) |
+
+See also [mobile layout](images/oidc/mobile.png) and [connected apps](images/oidc/connected.png). Screenshots use disposable local accounts and clients.
+
+## Use a standard OIDC client
+
+Configure discovery at `{issuer}/.well-known/openid-configuration`. Use the exact issuer shown in the Developer page. Keep it fixed in the app's configuration.
+
+| Setting | Value |
+| --- | --- |
+| Response type and grant | `code` and `authorization_code` |
+| Scope string | `openid csxl.profile.read` |
+| Client authentication | `client_secret_basic` for servers, `none` for browser apps |
+| Request binding | Fresh random `state`, `nonce` and PKCE verifier per login, with `S256` challenge |
+| Lifetime | Two-minute authorization code and five-minute access token |
+
+Send the browser to the discovered authorization endpoint with the exact registered redirect URI. CSXL resumes through its usual login if needed and asks the user each time. Denial returns `access_denied`. At the callback, check state and exchange the code with the same redirect URI and PKCE verifier. Use a form-encoded POST to the token endpoint. Let the library validate the ID token signature against the discovered keys and check issuer, audience, expiry and nonce.
+
+Fetch the discovered UserInfo endpoint with `Authorization: Bearer <access_token>`. Require its `sub` to match the ID token. Key accounts by the issuer and subject. Profile fields can change and email is user-editable. A typical response looks like this.
+
+```json
+{
+  "sub": "opaque-pairwise-subject",
+  "name": "Sally Student",
+  "email": "user@unc.edu",
+  "pid": "111111111",
+  "onyen": "sally",
+  "github": null
+}
+```
+
+PID is a nine-digit string. GitHub is a linked username or null. Treat all five fields as personal information. Pairwise subjects cannot prevent correlation through these identifiers. Collect only what you need, explain retention and delete data when it is no longer needed. Users can revoke outstanding grants via **Profile → Connected apps** even with Developer Mode off. Revocation cannot erase a saved copy or end an app's own session.
+
+Only interactive code flow is supported. Do not request refresh tokens, offline access, silent or forced login, other scopes or device grants even if the underlying discovery document advertises additional capabilities. CSXL access tokens work only at UserInfo. An app never needs a CSXL session token, UNC credentials or the Hydra admin endpoint.
+
+References include [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html) and [OAuth security best current practice](https://www.rfc-editor.org/rfc/rfc9700.html).
+
+## Work on the provider locally
+
+Skip this section for all other features. Start your normal devcontainer and demo database. From the host at the repo root, find the existing Compose project name with `docker compose ls`. Supply that name as `PROJECT`. The optional override only starts Hydra. It publishes the public listener on loopback and keeps the admin listener inside Docker.
+
+```sh
+export PROJECT=your_existing_devcontainer_project
+export HYDRA_DEV_SECRET="$(openssl rand -hex 32)"
+docker compose -p "$PROJECT" -f .devcontainer/docker-compose.yml \
+  -f .devcontainer/hydra.yml up -d hydra
+```
+
+Run the usual process manager inside the devcontainer with two temporary settings.
+
+```sh
+HYDRA_ADMIN_URL=http://hydra:4445 HYDRA_ISSUER_URL=http://localhost:4444 \
+  uv run --project backend honcho start
+```
+
+Use `http://localhost:1560/auth/as/sally/111111111` with demo data. The browser must be able to reach both localhost ports 1560 and 4444. Use synthetic data on an isolated local Docker network only. Local Hydra runs in development mode with in-memory storage and permissive public CORS. Do not point development at production credentials, storage or admin services.
+
+Test both app types with a local OIDC library. Check denial and approval, matching subjects, editing a callback, rejecting an old secret after reset, and a 401 at UserInfo after revocation. Run `uv run --project backend pytest backend/test/oidc_test.py backend/test/static_files_test.py` without Hydra to exercise the policy and HTTP tests.
+
+To return to ordinary development, stop Honcho and restart it without the two overrides. In the same host shell, stop only the disposable issuer. Its registrations will disappear.
+
+```sh
+docker compose -p "$PROJECT" -f .devcontainer/docker-compose.yml \
+  -f .devcontainer/hydra.yml stop hydra
+unset HYDRA_DEV_SECRET
+```
+
+Production operators should use the [CloudApps rollout guide](../deploy/hydra/README.md).

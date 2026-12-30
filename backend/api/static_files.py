@@ -30,6 +30,10 @@ class StaticFileMiddleware(StaticFiles):
     async def get_response(self, path: str, scope: Scope) -> Response:
         """Override get_response to set cache-control headers for index.html."""
 
+        # Disabled or unknown OAuth API routes must never return the SPA shell.
+        if path.startswith("api/oidc/"):
+            return Response(status_code=404)
+
         # Explicitly handle the root path ("/")
         if path in ["", "/", "."]:
             path = self.index  # Treat the root as a request for index.html
@@ -40,6 +44,9 @@ class StaticFileMiddleware(StaticFiles):
         if full_path.endswith(self.index):
             response = FileResponse(full_path)
             response.headers["Cache-Control"] = "no-store"
+            if path.startswith("connect/"):
+                response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+                response.headers["Referrer-Policy"] = "no-referrer"
             return response
 
         # For other static files, let the default caching behavior handle it

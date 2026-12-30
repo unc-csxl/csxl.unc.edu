@@ -36,6 +36,13 @@ p {
 ///
 /// @param {theme} $theme: Angular Material theme to apply styles with.
 @mixin global-styles($theme) {
+  xl-developer, xl-connect, xl-connected {
+    @each $role in (surface, on-surface, on-surface-variant, primary, surface-container-high, outline, outline-variant,
+                    primary-container, on-primary-container, error) {
+      --oauth-#{$role}: #{mat.get-theme-color($theme, $role)};
+    }
+  }
+
   hiring-workspace, hiring-placement, hiring-change-queue, hiring-hr-appointments, hiring-assignment-history {
     @each $role in (surface, on-surface, on-surface-variant, primary, surface-container-high, outline, outline-variant,
                     primary-container, on-primary-container, secondary-container, on-secondary-container,

@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from backend.services.coworking.reservation import ReservationException
 
+from .env import OAUTH_ISSUER
 from .api import (
     application,
     article,
@@ -116,6 +117,11 @@ feature_apis = [
 
 for feature_api in feature_apis:
     app.include_router(feature_api.api)
+
+if OAUTH_ISSUER:
+    from .api import oidc
+
+    app.include_router(oidc.api)
 
 # Static file mount used for serving Angular front-end in production, as well as static assets
 app.mount("/", static_files.StaticFileMiddleware(directory=Path("./static")))

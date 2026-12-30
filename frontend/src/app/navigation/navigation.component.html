@@ -112,6 +112,15 @@
           <mat-divider></mat-divider>
           <!-- Other-->
           <h3 matSubheader>Other</h3>
+          @if (profileService.developerMode()) {
+            <a
+              mat-list-item
+              routerLink="/developer"
+              [activated]="router.isActive('/developer', false)">
+              <mat-icon matListItemIcon>code</mat-icon>
+              <div matListItemTitle>Developer</div>
+            </a>
+          }
           <mat-list-item
             routerLink="/about"
             [activated]="router.isActive('/about', true)">

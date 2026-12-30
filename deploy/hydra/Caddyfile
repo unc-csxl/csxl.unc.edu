@@ -1,0 +1,47 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# Public OIDC surface only. UserInfo is served at the URL in discovery.
+https://:8443 {
+	tls /tls/tls.crt /tls/tls.key
+	header Referrer-Policy no-referrer
+	# Discovery and public keys have no client ID for per-client CORS.
+	@metadata path /.well-known/openid-configuration /.well-known/jwks.json /.well-known/oauth-authorization-server
+	handle @metadata {
+		reverse_proxy 127.0.0.1:4444 {
+			header_down Access-Control-Allow-Origin *
+			header_down -Access-Control-Allow-Credentials
+		}
+	}
+	@public path /oauth2/auth /oauth2/token /oauth2/revoke /oauth2/fallbacks/error
+	handle @public {
+		reverse_proxy 127.0.0.1:4444
+	}
+	handle {
+		respond 404
+	}
+}
+
+# No Route to this port. Never forward the proxy credential to Hydra.
+https://:8445 {
+	tls /tls/tls.crt /tls/tls.key
+	@health path /health/alive /health/ready
+	handle @health {
+		reverse_proxy 127.0.0.1:4445
+	}
+	@private {
+		path /admin/*
+		header Authorization "Bearer {env.HYDRA_ADMIN_TOKEN}"
+	}
+	handle @private {
+		reverse_proxy 127.0.0.1:4445 {
+			header_up -Authorization
+		}
+	}
+	handle {
+		respond 403
+	}
+}

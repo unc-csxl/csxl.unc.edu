@@ -138,6 +138,24 @@
         <div matListItemTitle>Bearer Token</div>
         <button class="ml-auto" mat-button (click)="copyToken()">Copy</button>
       </div>
+      @if (profile.oauth_issuer) {
+        <div class="mt-4 flex w-full items-center">
+          <mat-icon class="mr-4!" matListItemIcon>apps</mat-icon>
+          <div matListItemTitle>Connected apps</div>
+          <a class="ml-auto" mat-button routerLink="/connected-apps">Manage</a>
+        </div>
+        <div class="mt-4 flex w-full items-center">
+          <mat-icon class="mr-4!" matListItemIcon>code</mat-icon>
+          <div class="flex-1">
+            <div matListItemTitle>Developer Mode</div>
+            <p class="text-sm">Show Developer under Other on this device.</p>
+          </div>
+          <mat-slide-toggle
+            aria-label="Developer Mode"
+            [checked]="profileService.developerMode()"
+            (change)="profileService.setDeveloperMode($event.checked)" />
+        </div>
+      }
     </mat-list>
   </mat-card-content>
 </mat-pane>

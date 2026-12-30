@@ -1,5 +1,11 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, Signal, WritableSignal, signal } from '@angular/core';
+import {
+  Injectable,
+  Signal,
+  WritableSignal,
+  computed,
+  signal
+} from '@angular/core';
 import { Observable, ReplaySubject, Subject, tap } from 'rxjs';
 import { AuthenticationService } from '../authentication.service';
 
@@ -27,6 +33,7 @@ export interface Profile {
   github_id: number | null;
   github_avatar: string | null;
   registered: boolean;
+  oauth_issuer?: string;
   role: number;
   permissions: Permission[];
   accepted_community_agreement: boolean;
@@ -61,6 +68,19 @@ export class ProfileService {
   private profileSignal: WritableSignal<PersonalProfile | undefined> =
     signal(undefined);
   public profile = this.profileSignal.asReadonly();
+
+  // A device-local navigation preference, never an authorization grant.
+  private developerPreference = signal(false);
+  readonly developerMode = computed(() =>
+    Boolean(this.profile()?.oauth_issuer && this.developerPreference())
+  );
+
+  setDeveloperMode(enabled: boolean): void {
+    const id = this.profile()?.id;
+    if (!id || !this.profile()?.oauth_issuer) return;
+    this.developerPreference.set(enabled);
+    localStorage.setItem('csxl.developer.' + id, String(enabled));
+  }
 
   private profileSubject: Subject<PersonalProfile | undefined> =
     new ReplaySubject(1);
@@ -100,6 +120,10 @@ export class ProfileService {
   }
 
   private setProfile(profile: PersonalProfile | undefined) {
+    this.developerPreference.set(
+      !!profile?.oauth_issuer &&
+        localStorage.getItem('csxl.developer.' + profile.id) === 'true'
+    );
     this.profileSignal.set(profile);
     this.profileSubject.next(profile);
   }

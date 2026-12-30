@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hydra
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: hydra-tls
+spec:
+  selector:
+    app: csxl-hydra
+  ports:
+    - name: public
+      port: 8443
+      targetPort: public
+    - name: private
+      port: 8445
+      targetPort: private
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: csxl-oauth
+spec:
+  host: csxl-oauth-dept-experiencelabs.apps.cloudapps.unc.edu
+  to:
+    kind: Service
+    name: hydra
+  port:
+    targetPort: public
+  tls:
+    termination: reencrypt
+    insecureEdgeTerminationPolicy: Redirect
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hydra-service-ca
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hydra
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: csxl-hydra
+  template:
+    metadata:
+      labels:
+        app: csxl-hydra
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: migrate
+          image: &hydra oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+          args: ["migrate", "sql", "up", "-e", "--yes"]
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          envFrom:
+            - secretRef:
+                name: hydra-db
+          resources: &resources
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+      containers:
+        - name: hydra
+          image: *hydra
+          args: ["serve", "all", "--sqa-opt-out"]
+          securityContext: *restricted
+          envFrom:
+            - secretRef:
+                name: hydra-db
+            - secretRef:
+                name: hydra-keys
+            - configMapRef:
+                name: hydra-settings
+          resources: *resources
+          livenessProbe:
+            httpGet: {scheme: HTTPS, port: 8445, path: /health/alive}
+            initialDelaySeconds: 30
+            timeoutSeconds: 3
+        - name: proxy
+          image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+          command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
+          securityContext: *restricted
+          env:
+            - name: HYDRA_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hydra-admin
+                  key: HYDRA_ADMIN_TOKEN
+          ports:
+            - {name: public, containerPort: 8443}
+            - {name: private, containerPort: 8445}
+          volumeMounts:
+            - {name: config, mountPath: /etc/caddy, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          readinessProbe:
+            httpGet: {scheme: HTTPS, port: private, path: /health/ready}
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: config
+          configMap:
+            name: hydra-proxy
+        - name: tls
+          secret:
+            secretName: hydra-tls

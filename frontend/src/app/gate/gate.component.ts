@@ -43,6 +43,14 @@ export class GateComponent {
       continue_to?: string;
     };
 
+    if (
+      queryParams.continue_to === '/connect/resume' &&
+      sessionStorage.getItem('csxl.login')
+    ) {
+      this.router.navigateByUrl('/connect/resume', { replaceUrl: true });
+      return;
+    }
+
     // A manually provisioned offer owner may arrive before completing registration.
     // Only resume this specific hiring link after the owner-scoped API confirms an issued offer.
     const link =

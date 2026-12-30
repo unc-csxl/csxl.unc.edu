@@ -1,3 +1,5 @@
+from pydantic import Field
+from backend.env import OAUTH_ISSUER
 from backend.models.academics.hiring.offer_workflow import PendingTAOffer
 from backend.models.academics.section import Section
 from .application import Application
@@ -27,3 +29,6 @@ class ProfileDetails(UserDetails):
     """Private fields included only when reading or updating one's own profile."""
 
     pending_ta_offers: list[PendingTAOffer]
+    oauth_issuer: str | None = Field(
+        default=OAUTH_ISSUER, exclude_if=lambda value: value is None
+    )
