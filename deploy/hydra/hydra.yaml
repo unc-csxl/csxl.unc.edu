@@ -66,9 +66,14 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-          envFrom:
-            - secretRef:
-                name: hydra-db
+          env: &database
+            - name: DSN
+              valueFrom:
+                secretKeyRef:
+                  name: hydra-db
+                  key: DSN
+          volumeMounts: &databaseTrust
+            - {name: service-ca, mountPath: /etc/hydra-ca, readOnly: true}
           resources: &resources
             requests: {cpu: 100m, memory: 128Mi}
             limits: {cpu: 500m, memory: 512Mi}
@@ -77,9 +82,9 @@ spec:
           image: *hydra
           args: ["serve", "all", "--sqa-opt-out"]
           securityContext: *restricted
+          env: *database
+          volumeMounts: *databaseTrust
           envFrom:
-            - secretRef:
-                name: hydra-db
             - secretRef:
                 name: hydra-keys
             - configMapRef:
@@ -106,13 +111,16 @@ spec:
             - {name: config, mountPath: /etc/caddy, readOnly: true}
             - {name: tls, mountPath: /tls, readOnly: true}
           resources:
-            requests: {cpu: 20m, memory: 32Mi}
+            requests: {cpu: 30m, memory: 32Mi}
             limits: {cpu: 200m, memory: 128Mi}
           readinessProbe:
             httpGet: {scheme: HTTPS, port: private, path: /health/ready}
             periodSeconds: 5
             timeoutSeconds: 3
       volumes:
+        - name: service-ca
+          configMap:
+            name: hydra-service-ca
         - name: config
           configMap:
             name: hydra-proxy

@@ -27,11 +27,21 @@ spec:
                 allowPrivilegeEscalation: false
                 capabilities:
                   drop: ["ALL"]
+              env:
+                - name: DSN
+                  valueFrom:
+                    secretKeyRef:
+                      name: hydra-db
+                      key: DSN
+              volumeMounts:
+                - {name: service-ca, mountPath: /etc/hydra-ca, readOnly: true}
               envFrom:
-                - secretRef:
-                    name: hydra-db
                 - configMapRef:
                     name: hydra-settings
               resources:
-                requests: {cpu: 50m, memory: 64Mi}
+                requests: {cpu: 60m, memory: 64Mi}
                 limits: {cpu: 250m, memory: 256Mi}
+          volumes:
+            - name: service-ca
+              configMap:
+                name: hydra-service-ca

@@ -1,0 +1,110 @@
+# Install separately before Hydra. This has no selectors or credentials in common
+# with the existing XL PostgreSQL service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: csxl-pg16
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: csxl-pg16-tls
+spec:
+  selector:
+    app: csxl-pg16
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: csxl-pg16
+spec:
+  storageClassName: snap
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: csxl-pg16-config
+data:
+  tls.conf: |
+    ssl = on
+    ssl_min_protocol_version = 'TLSv1.2'
+    ssl_cert_file = '/etc/postgres-tls/tls.crt'
+    ssl_key_file = '/etc/postgres-tls/tls.key'
+    password_encryption = 'scram-sha-256'
+    hba_file = '/opt/app-root/src/postgresql-cfg/pg_hba.rules'
+  pg_hba.rules: |
+    local   all      all                         trust
+    hostssl hydra    hydra   all                 scram-sha-256
+    host    all      all     all                 reject
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: csxl-pg16
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: csxl-pg16
+  template:
+    metadata:
+      labels:
+        app: csxl-pg16
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgresql
+          image: image-registry.openshift-image-registry.svc:5000/openshift/postgresql@sha256:7a3e116c8341bd3837c6521bd2d96830abdd04f81f1843f2eb33f7c3b35a7f45
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - {name: postgres, containerPort: 5432}
+          env:
+            - {name: POSTGRESQL_DATABASE, value: hydra}
+            - {name: POSTGRESQL_USER, value: hydra}
+            - name: POSTGRESQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: hydra-db
+                  key: POSTGRESQL_PASSWORD
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/pgsql/data}
+            - {name: config, mountPath: /opt/app-root/src/postgresql-cfg, readOnly: true}
+            - {name: tls, mountPath: /etc/postgres-tls, readOnly: true}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 1Gi}
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "hydra", "-d", "hydra"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: {port: postgres}
+            initialDelaySeconds: 90
+            periodSeconds: 15
+            timeoutSeconds: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: csxl-pg16
+        - name: config
+          configMap:
+            name: csxl-pg16-config
+        - name: tls
+          secret:
+            secretName: csxl-pg16-tls
+            defaultMode: 0440

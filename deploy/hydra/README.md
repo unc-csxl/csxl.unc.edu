@@ -14,23 +14,43 @@ Disabling OAuth preserves the preference. For a code rollback, the older applica
 * A separate Deployment runs one Hydra process and a small Caddy proxy. Only the proxy can reach the loopback listeners. The re-encrypt Route selects port `public` (8443). The private HTTPS listener on 8445 requires a separate service credential for admin requests. The two probe paths are unauthenticated. There is no admin Route. Same-project network policies can be additive, so port isolation alone would be insufficient.
 * The existing CSXL /auth and Shibboleth path handles sign-in. Only an opaque challenge in the current browser tab survives the fixed return to /connect/resume. CSXL uses registered_user for management, login and consent. FastAPI checks the current account, callback and displayed registration again on submission. At UserInfo it introspects an access token, then loads the current profile and returns only the documented fields.
 * The registered developer's CSXL ID is Hydra's owner. Developer Mode is an account preference returned only on the private profile. A signed-in user can change their own setting with `PATCH /api/profile`. Ordinary profile edits preserve it. Anyone with a registered CSXL account can use the registration API when enabled. The normal limit is 20 clients per owner, checked before creation. This check is not an atomic abuse quota. Only the owner may edit or reset. A different user must have `oauth.delete` on `oauth/<client UUID>` to take down an app with `DELETE /api/oidc/apps/{client_id}`. No new grants or roles are seeded.
-* One steady pod requests 120m CPU and 160 MiB, with limits of 700m and 640 MiB. A daily janitor pod temporarily adds requests of 50m and 64 MiB, limits of 250m and 256 MiB. No additional PVC is included. Budget database storage separately. These are starting allocations, not load-test results. A single replica with Recreate means brief OAuth downtime on restart. An issuer outage leaves regular CSXL login independent.
+* The Hydra pod requests 130m CPU and 160 MiB, with limits of 700m and 640 MiB. A daily janitor pod temporarily adds requests of 60m and 64 MiB, limits of 250m and 256 MiB. The separate PostgreSQL 16 pod requests 100m CPU and 256 MiB, with limits of 500m and 1 GiB and its own 1 GiB PVC. These are starting allocations, not load-test results. A single replica with Recreate means brief OAuth downtime on restart. An issuer outage leaves regular CSXL login independent.
 
 ## Preflight
 
 1. Confirm UNC authorization for sharing names, emails, PIDs, Onyens and GitHub usernames with student-controlled apps. Agree on acceptable use, incident reporting, takedown, retention and rate limits. The consent screen shows the developer's profile name and app's declared purpose. Neither proves that an application is trustworthy.
 2. Verify the [existing SSO deployment requirements](../../docs/auth.md) with the platform owner. Confirm there is no path around the trusted proxy to the CSXL backend's /auth, including direct Routes and untrusted in-project clients. Preserve the Authorization header on /api/oidc/userinfo and allow its bearer-only CORS preflight. Keep challenges, callback query strings, headers, secrets, bodies and profile fields out of logs and analytics. Review both ingress and application access logs.
 3. Reserve the issuer `https://csxl-oauth-dept-experiencelabs.apps.cloudapps.unc.edu` and confirm wildcard TLS coverage. If changing it, update `hydra.env`, `hydra.yaml` and `enable.patch.yaml` together before registering clients. Changes to the issuer or pairwise salt can break account matching.
-4. Provision an empty database named `hydra` with a dedicated non-superuser owner allowed to migrate only that database, on a supported, backed-up PostgreSQL server. Check available storage, connections, TLS trust and restore procedures. Do not grant the role rights on CSXL tables. Set a pool budget such as `max_conns=10&max_idle_conns=2` in the DSN and allow for cleanup jobs. Prefer verified TLS. If your database uses a private CA, arrange trust in all three database consumers before rollout.
+4. Use the dedicated server described below, or provision an empty database named `hydra` with a dedicated non-superuser owner allowed to migrate only that database, on a supported, backed-up PostgreSQL server. Check available storage, connections, TLS trust and restore procedures. Do not grant the role rights on CSXL tables. Set a pool budget such as `max_conns=10&max_idle_conns=2` in the DSN and allow for cleanup jobs. Prefer verified TLS. If your database uses a private CA, arrange trust in all three database consumers before rollout.
 5. Provision these OpenShift Secrets through the project's secure credential workflow. Generate independent, high-entropy values, for example 32 random bytes encoded as hex for each key. Keep recoverable encrypted backups of the database and stable keys. Do not store generated values in this repository or share them with student environments.
 
 | Secret | Required keys | Consumer |
 | --- | --- | --- |
-| `hydra-db` | `DSN` including the dedicated database, role, URL-encoded password and connection options | Hydra, migration and janitor |
+| `hydra-db` | `POSTGRESQL_PASSWORD` and `DSN` with the same password | PostgreSQL receives only the password. Hydra, migration and janitor receive only the DSN |
 | `hydra-keys` | `SECRETS_SYSTEM`, `OIDC_SUBJECT_IDENTIFIERS_PAIRWISE_SALT` | Hydra only |
 | `hydra-admin` | `HYDRA_ADMIN_TOKEN` | FastAPI and the private proxy |
 
 The service certificate and CA ConfigMap are managed by [OpenShift service certificates](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/security_and_compliance/configuring-certificates). Confirm the router trusts the service CA for re-encryption and the selected SCC assigns non-root UIDs. Check image admission, version support and security advisories for both pinned digests. See [Ory production guidance](https://www.ory.com/docs/hydra/self-hosted/production).
+
+## Dedicated PostgreSQL 16 server
+
+The production target is [a separate OpenShift PostgreSQL 16 deployment](postgresql16.yaml). It initializes an empty volume with database and owner `hydra`. The existing XL database stays on its original service. See the [later XL migration plan](../../docs/postgresql16-migration.md) for rehearsal, cutover and rollback.
+
+Generate a random 32-byte hex password. The DSN template below uses a placeholder. Configure the actual value only in the Secret.
+
+```text
+postgres://hydra:<password>@csxl-pg16.dept-experiencelabs.svc:5432/hydra?sslmode=verify-full&sslrootcert=/etc/hydra-ca/service-ca.crt&max_conns=10&max_idle_conns=2
+```
+
+For the initial installation, create the resources once after provisioning the Secret. The database manifest is separate from Hydra Kustomize so that issuer rollouts never recreate the database. Keep the PVC through upgrades and rollbacks. Check the current supported OpenShift image digest and schedule regular backups, restore tests and certificate renewal checks.
+
+```sh
+oc -n dept-experiencelabs create -f deploy/hydra/postgresql16.yaml
+oc -n dept-experiencelabs rollout status deployment/csxl-pg16
+oc -n dept-experiencelabs exec deployment/csxl-pg16 -- psql -X -d hydra -c 'SHOW ssl'
+```
+
+After starting Hydra, verify the active database connection in `pg_stat_ssl`. Reload the database server after its mounted certificate rotates and verify a fresh client connection.
 
 ## Install and verify before enabling
 
