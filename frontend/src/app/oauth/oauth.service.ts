@@ -58,8 +58,8 @@ export class OAuthService {
   login(challenge: string): Promise<Redirect> {
     return this.request<Redirect>('POST', 'login', { challenge });
   }
-  inspect(challenge: string): Promise<Consent> {
-    return this.request<Consent>('POST', 'consent', { challenge });
+  inspect(challenge: string): Promise<Consent | Redirect> {
+    return this.request<Consent | Redirect>('POST', 'consent', { challenge });
   }
   decide(
     challenge: string,

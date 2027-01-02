@@ -32,7 +32,7 @@ Configure discovery at `{issuer}/.well-known/openid-configuration`. Use the exac
 | Request binding | Fresh random `state`, `nonce` and PKCE verifier per login, with `S256` challenge |
 | Lifetime | Two-minute authorization code and five-minute access token |
 
-Send the browser to the discovered authorization endpoint with the exact registered redirect URI. CSXL resumes through its usual login if needed and asks the user each time. Denial returns `access_denied`. At the callback, check state and exchange the code with the same redirect URI and PKCE verifier. Use a form-encoded POST to the token endpoint. Let the library validate the ID token signature against the discovered keys and check issuer, audience, expiry and nonce.
+Send the browser to the discovered authorization endpoint with the exact registered redirect URI. CSXL uses its normal sign-in when needed and checks the account’s grant for this application. A denial returns `access_denied`. At the callback, check state and exchange the code with the same redirect URI and PKCE verifier. Use a form-encoded POST to the token endpoint. Let the library validate the ID token signature against the discovered keys and check issuer, audience, expiry and nonce.
 
 Fetch the discovered UserInfo endpoint with `Authorization: Bearer <access_token>`. Require its `sub` to match the ID token. Key accounts by the issuer and subject. Profile fields can change and email is user-editable. A typical response looks like this.
 
@@ -47,7 +47,19 @@ Fetch the discovered UserInfo endpoint with `Authorization: Bearer <access_token
 }
 ```
 
-PID is a nine-digit string. GitHub is a linked username or null. Treat all five fields as personal information. Pairwise subjects cannot prevent correlation through these identifiers. Collect only what you need, explain retention and delete data when it is no longer needed. Users can revoke outstanding grants via **Profile → Connected apps** even with Developer Mode off. Revocation cannot erase a saved copy or end an app's own session.
+PID is a nine-digit string. GitHub is a linked username or null. Treat all five fields as personal information. Pairwise subjects cannot prevent correlation through these identifiers. Collect only what you need, explain retention and delete data when it is no longer needed.
+
+## Consent across sign-ins
+
+On first use, CSXL shows the app, developer, callback and profile fields. **Allow access** grants this account’s permission to this client until revoked. A different account or client needs its own approval. Approvals from before remembered consent was enabled need one fresh approval.
+
+- **Returning users** still start a new authorization code flow with fresh state, nonce and PKCE. The app receives a new short-lived token. The previous approval can carry across browsers and devices. Signing out of CSXL or your app leaves permission in place. End the app’s own session on logout.
+- **Request another approval** with the OIDC parameter `prompt=consent`. Leave it out during ordinary sign-in. If a supported request needs scopes beyond the existing grant, the user must approve the expanded access. CSXL currently accepts exactly `openid csxl.profile.read`. Unsupported scopes, resources and audiences are rejected.
+- **Revoke access** in **Profile → Connected apps**, even with Developer Mode off. This removes the grant and invalidates outstanding access tokens for that account and app. Stop using a token when UserInfo returns 401. The next sign-in requires approval. Revocation cannot erase data a client already saved or end its own session.
+
+### How CSXL handles consent
+
+Hydra [stores the approval](https://www.ory.com/docs/network/hydra/reference/api/accept-o-auth-2-consent-request) with `remember: true` and `remember_for: 0` (no expiry). CSXL keeps login at `remember: false`. Each time, the backend validates the signed-in account, authorization request, current client and registered callback before honoring [Hydra’s per-request skip decision](https://www.ory.com/docs/oauth2-oidc/custom-login-consent/flow). It never trusts a browser-supplied skip flag. `POST /api/oidc/consent` returns either the preview for an explicit decision or a validated `redirect_to` for an existing grant. [Revocation](https://www.ory.com/docs/oauth2-oidc/revoke-consent) targets the Hydra consent sessions for the subject and client together. CSXL stores no separate grant records.
 
 Only interactive code flow is supported. Do not request refresh tokens, offline access, silent or forced login, other scopes or device grants even if the underlying discovery document advertises additional capabilities. CSXL access tokens work only at UserInfo. An app never needs a CSXL session token, UNC credentials or the Hydra admin endpoint.
 
@@ -74,6 +86,13 @@ HYDRA_ADMIN_URL=http://hydra:4445 HYDRA_ISSUER_URL=http://localhost:4444 \
 Use `http://localhost:1560/auth/as/sally/111111111` with demo data. The browser must be able to reach both localhost ports 1560 and 4444. Use synthetic data on an isolated local Docker network only. Local Hydra runs in development mode with in-memory storage and permissive public CORS. Do not point development at production credentials, storage or admin services.
 
 Test both app types with a local OIDC library. Check denial and approval, matching subjects, editing a callback, rejecting an old secret after reset, and a 401 at UserInfo after revocation. Run `uv run --project backend pytest backend/test/oidc_test.py backend/test/static_files_test.py` without Hydra to exercise the policy and HTTP tests.
+
+With the local override running, run the real issuer tests inside the devcontainer. They exercise browser and server clients, fresh login sessions, scope expansion, an explicit prompt, switching accounts, revocation and reapproval. The default test suite skips these two cases. Restarting this in-memory issuer clears its grants.
+
+```sh
+HYDRA_ADMIN_URL=http://hydra:4445 HYDRA_ISSUER_URL=http://localhost:4444 \
+  uv run --project backend pytest backend/test/oidc_hydra_test.py
+```
 
 To return to ordinary development, stop Honcho and restart it without the two overrides. In the same host shell, stop only the disposable issuer. Its registrations will disappear.
 

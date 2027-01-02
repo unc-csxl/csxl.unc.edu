@@ -72,8 +72,10 @@ def login(data: Challenge, subject: Subject, service: Service) -> Redirect:
 
 
 @api.post("/consent")
-def consent(data: Challenge, subject: Subject, service: Service) -> ConsentRequest:
-    """Show the registered client requesting access."""
+def consent(
+    data: Challenge, subject: Subject, service: Service
+) -> ConsentRequest | Redirect:
+    """Show the consent prompt or continue a remembered grant."""
     return service.consent(subject, data.challenge)
 
 

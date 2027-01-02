@@ -1,6 +1,6 @@
 """Exercise the CSXL OAuth boundary without a running issuer or test credentials."""
 
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -47,6 +47,8 @@ APP = "/api/oidc/apps"
 URL = f"{APP}/{ID}"
 REDIRECT = {"redirect_to": ISSUER + "/oauth2/auth?resume=opaque"}
 QUERY = {
+    "client_id": str(ID),
+    "scope": oidc.SCOPE,
     "response_type": "code",
     "code_challenge_method": "S256",
     "code_challenge": "x" * 43,
@@ -57,6 +59,7 @@ QUERY = {
 REQUEST = {
     "request_url": ISSUER + "/oauth2/auth?" + urlencode(QUERY),
     "requested_scope": oidc.SCOPE.split(),
+    "skip": False,
     "subject": "7",
     "client": {"client_id": str(ID)},
 }
@@ -261,10 +264,129 @@ def test_consent(client: TestClient, admin: Mock, allow: bool) -> None:
     if allow:
         assert admin.call_args.kwargs["body"] == {
             "grant_scope": ["openid", "csxl.profile.read"],
-            "remember": False,
+            "remember": True,
+            "remember_for": 0,
         }
     else:
         assert admin.call_args.kwargs["body"] == {"error": "access_denied"}
+
+
+def test_remembered_consent_and_revocation(client: TestClient, admin: Mock) -> None:
+    """A prior approval resumes, revoking it restores the prompt."""
+    admin.side_effect = [
+        REQUEST,
+        CLIENT,  # first preview
+        REQUEST,
+        CLIENT,
+        REDIRECT,  # initial decision
+        {**REQUEST, "skip": True},
+        CLIENT,
+        REDIRECT,  # next sign-in
+        {},  # revoke
+        REQUEST,
+        CLIENT,  # sign-in after revocation
+    ]
+    path = "/api/oidc/consent"
+    first = client.post(path, json={"challenge": "first"}).json()
+    assert first["app"]["client_id"] == str(ID)
+    assert (
+        client.post(
+            "/api/oidc/decision",
+            json={
+                "challenge": "first",
+                "presented": first,
+                "user_id": 7,
+                "allow": True,
+            },
+        ).json()
+        == REDIRECT
+    )
+    resumed = client.post(path, json={"challenge": "again"})
+    assert resumed.json() == REDIRECT
+    assert resumed.headers["cache-control"] == "no-store"
+    assert admin.call_args == call(
+        "PUT",
+        "/oauth2/auth/requests/consent/accept",
+        params={"consent_challenge": "again"},
+        body={"grant_scope": oidc.SCOPE.split(), "remember": True, "remember_for": 0},
+    )
+    assert client.delete(f"/api/oidc/connections/{ID}").status_code == 204
+    assert admin.call_args == call(
+        "DELETE",
+        "/oauth2/auth/sessions/consent",
+        params={"subject": "7", "client": str(ID)},
+    )
+    assert client.post(path, json={"challenge": "after"}).json() == first
+    assert admin.call_args.args[0] == "GET"
+
+
+@pytest.mark.parametrize(
+    ("change", "query", "status"),
+    [
+        ({"subject": "9"}, {}, 403),
+        ({"requested_scope": [*oidc.SCOPE.split(), "extra"]}, {}, 400),
+        ({"requested_access_token_audience": ["other"]}, {}, 400),
+        ({}, {"resource": "https://other.example.org"}, 400),
+        ({}, {"redirect_uri": "https://study.example.com/changed"}, 400),
+        ({}, {"client_id": str(UUID(int=1))}, 400),
+        ({}, {"code_challenge_method": "plain"}, 400),
+        ({}, {"nonce": ""}, 400),
+        ({}, {"state": ""}, 400),
+        ({}, {"prompt": "none"}, 400),
+    ],
+)
+def test_skip_never_bypasses_policy(
+    client: TestClient,
+    admin: Mock,
+    change: dict[str, object],
+    query: dict[str, str],
+    status: int,
+) -> None:
+    record = {
+        **REQUEST,
+        "skip": True,
+        **change,
+        "request_url": ISSUER + "/oauth2/auth?" + urlencode(QUERY | query),
+    }
+    admin.side_effect = [record, CLIENT]
+    assert (
+        client.post("/api/oidc/consent", json={"challenge": "opaque"}).status_code
+        == status
+    )
+    assert all(c.args[0] == "GET" for c in admin.call_args_list)
+
+
+def test_consent_requires_hydras_explicit_skip(client: TestClient, admin: Mock) -> None:
+    force = {
+        **REQUEST,
+        "skip": True,
+        "request_url": REQUEST["request_url"] + "&prompt=consent",
+    }
+    for record in (
+        force,
+        {**REQUEST, "skip": "false"},
+        {**REQUEST, "client": {**CLIENT, "skip_consent": True}},
+    ):
+        admin.side_effect = [record, CLIENT]
+        response = client.post(
+            "/api/oidc/consent", json={"challenge": "opaque", "skip": True}
+        )
+        assert response.json()["app"]["client_id"] == str(ID)
+        assert admin.call_args.args[0] == "GET"
+
+
+def test_skip_checks_registration_and_redirect(client: TestClient, admin: Mock) -> None:
+    skip = {**REQUEST, "skip": True}
+    admin.side_effect = [
+        skip,
+        {**CLIENT, "client_id": str(UUID(int=2))},
+        skip,
+        CLIENT,
+        {"redirect_to": "https://other.example.org"},
+    ]
+    path = "/api/oidc/consent"
+    assert client.post(path, json={"challenge": "changed"}).status_code == 400
+    assert client.post(path, json={"challenge": "untrusted"}).status_code == 502
 
 
 def test_projection(client: TestClient, admin: Mock) -> None:

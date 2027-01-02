@@ -184,6 +184,9 @@ class OAuthService:
         query = parse_qs(urlsplit(record["request_url"]).query)
         if (
             set(record["requested_scope"]) != set(SCOPE.split())
+            or record.get("requested_access_token_audience")
+            or "audience" in query
+            or "resource" in query
             or query.get("code_challenge_method") != ["S256"]
             or not query.get("code_challenge")
             or not query.get("nonce")
@@ -211,23 +214,39 @@ class OAuthService:
             )
         )
 
-    def consent(self, subject: User, challenge: str) -> ConsentRequest:
-        """Re-read registration and account before display and again on submission."""
+    def _validated_consent(
+        self, subject: User, challenge: str
+    ) -> tuple[ConsentRequest, bool]:
+        """Check the same account and current registration for every consent path."""
         record = self._request("consent", challenge)
         if record["subject"] != str(subject.id):
             raise HTTPException(403, "Account changed. Restart sign-in.")
         client_id = UUID(record["client"]["client_id"])
         client = _admin("GET", f"/clients/{client_id}")
         app = _app(client)
-        callback = parse_qs(urlsplit(record["request_url"]).query).get(
-            "redirect_uri", [""]
-        )[0]
-        if callback not in app.redirect_uris:
+        query = parse_qs(urlsplit(record["request_url"]).query)
+        if app.client_id != client_id or query.get("client_id") != [str(client_id)]:
+            raise HTTPException(400, "The application changed. Restart sign-in.")
+        callbacks = query.get("redirect_uri", [])
+        if len(callbacks) != 1 or callbacks[0] not in app.redirect_uris:
             raise HTTPException(400, "The callback changed. Restart sign-in.")
         owner = self.users.get_by_id(int(client["owner"]))
-        return ConsentRequest(
-            app=app, owner=f"{owner.first_name} {owner.last_name}", callback=callback
+        preview = ConsentRequest(
+            app=app,
+            owner=f"{owner.first_name} {owner.last_name}",
+            callback=callbacks[0],
         )
+        # Only Hydra's grant for this request can skip consent. Never trust a
+        # browser flag or opt student applications into client-wide skip_consent.
+        force = any("consent" in prompt.split() for prompt in query.get("prompt", []))
+        return preview, record.get("skip") is True and not force
+
+    def consent(self, subject: User, challenge: str) -> ConsentRequest | Redirect:
+        """Show the requested permission or continue an existing Hydra grant."""
+        preview, skip = self._validated_consent(subject, challenge)
+        if skip:
+            return self._respond(challenge, allow=True)
+        return preview
 
     def decide(
         self,
@@ -237,14 +256,19 @@ class OAuthService:
         user_id: int,
         allow: bool,
     ) -> Redirect:
-        """Grant only the displayed permission for this login."""
-        if user_id != subject.id or presented != self.consent(subject, challenge):
-            raise HTTPException(
-                409, "The application or account changed. Restart sign-in."
-            )
+        """Revalidate the preview before acting on an explicit decision."""
+        if user_id != subject.id:
+            raise HTTPException(409, "Account changed. Restart sign-in.")
+        current, _ = self._validated_consent(subject, challenge)
+        if presented != current:
+            raise HTTPException(409, "The application changed. Restart sign-in.")
+        return self._respond(challenge, allow)
+
+    def _respond(self, challenge: str, allow: bool) -> Redirect:
+        """Remember approved scopes until revoked, independently of login."""
         action = "accept" if allow else "reject"
         body = (
-            {"grant_scope": SCOPE.split(), "remember": False}
+            {"grant_scope": SCOPE.split(), "remember": True, "remember_for": 0}
             if allow
             else {"error": "access_denied"}
         )

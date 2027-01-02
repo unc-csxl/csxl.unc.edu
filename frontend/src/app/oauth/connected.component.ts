@@ -13,8 +13,9 @@ import { Connections, OAuthService } from './oauth.service';
     <a mat-button routerLink="/profile">Back to profile</a>
     <h1>Connected apps</h1>
     <p>
-      Revoking access stops future profile reads. It won't erase information an
-      app already saved or sign you out of that app.
+      Revoking access stops profile reads and requires your approval the next
+      time you sign in to that app. It won't erase information the app already
+      saved or sign you out of it.
     </p>
     @if (error()) {
       <p role="alert">Unable to load or update connections. Try again later.</p>

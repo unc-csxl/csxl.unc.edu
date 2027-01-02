@@ -40,6 +40,11 @@ import { Consent, OAuthService } from './oauth.service';
           <strong>Return to</strong><code>{{ request.callback }}</code>
         </div>
         <p>
+          CSXL will remember your approval until you revoke access in
+          <strong>Profile → Connected apps</strong>. Signing out keeps this
+          permission in place.
+        </p>
+        <p>
           Only allow access if you trust this developer. The app can save the
           information you share.
         </p>
@@ -112,7 +117,12 @@ export class ConnectComponent {
         this.account = await firstValueFrom(this.profiles.profile$);
         this.challenge = route.queryParamMap.get('consent_challenge') ?? '';
         if (!this.account?.oauth_issuer || !this.challenge) throw new Error();
-        this.preview.set(await this.api.inspect(this.challenge));
+        const result = await this.api.inspect(this.challenge);
+        if ('redirect_to' in result) {
+          window.location.replace(result.redirect_to);
+          return;
+        }
+        this.preview.set(result);
       } else {
         throw new Error();
       }
