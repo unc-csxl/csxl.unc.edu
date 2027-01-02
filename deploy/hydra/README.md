@@ -34,7 +34,7 @@ The service certificate and CA ConfigMap are managed by [OpenShift service certi
 
 ## Dedicated PostgreSQL 16 server
 
-The production target is [a separate OpenShift PostgreSQL 16 deployment](postgresql16.yaml). It initializes an empty volume with database and owner `hydra`. The existing XL database stays on its original service. See the [later XL migration plan](../../docs/postgresql16-migration.md) for rehearsal, cutover and rollback.
+The production target is [a separate OpenShift PostgreSQL 16 deployment](postgresql16.yaml). It initializes an empty volume with database and owner `hydra`. The `csxl-pg16` Service is dedicated to Hydra. XL has a [separate PostgreSQL 16 migration](../../docs/postgresql16-migration.md) to `xl-db16` with its own volume and credentials.
 
 Generate a random 32-byte hex password. The DSN template below uses a placeholder. Configure the actual value only in the Secret.
 

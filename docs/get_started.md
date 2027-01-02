@@ -27,7 +27,9 @@ You should replace the value associated with `JWT_SECRET` with a randomly genera
 
 ## Start the Dev Container
 
-Use VSCode's Command Palette to run "Dev Container: Reopen in Container". This will kick-off a process that builds the development environment's container with most required dependencies, intialize a PostgreSQL database using the configuration defaults you specified in `.env`, and establish a special volume for the frontend's `node_modules` directory.
+**Upgrading an existing checkout from PostgreSQL 15?** The devcontainer now uses a fresh PostgreSQL 16 volume. Follow the usual setup below for demo data. To preserve local work, [export the old database before rebuilding](database.md#keeping-local-postgresql-15-data).
+
+In the VS Code Command Palette, run "Dev Containers: Reopen in Container". This builds the development environment, starts PostgreSQL 16 with your `.env` settings and creates a volume for the frontend’s `node_modules` directory.
 
 If you see an error on your first attempt, retry once. If the error persists, double check that you have completed the `.env` file step above. The `.env` file must be located in the `backend` directory.
 
@@ -60,7 +62,7 @@ tool requires that format, generate it with
 
 You will notice the users and roles in your system are different than the production system. This is because the `reset_demo` script creates a set of mock users and roles for development purposes. Production data, with all registered users, contains protected information and is not directly replicable in a development environment. As new features are developed, additional demo and testing data can be added to the `reset_demo` and `reset_testing` scripts, respectively.
 
-For more information on database concerns, please refer to the [Database Documentation](docs/database.md).
+For more information on database concerns, please refer to the [Database Documentation](database.md).
 
 ## Develop in Branches
 

@@ -1,0 +1,29 @@
+# Strategic merge on the stopped XL Deployment, after a verified restore.
+# Keep POSTGRES_DATABASE=csxl, port 5432, and the original Secret for rollback.
+spec:
+  template:
+    spec:
+      containers:
+        - name: csxl-unc-edu
+          env:
+            - name: POSTGRES_HOST
+              value: xl-db16.dept-experiencelabs.svc
+            - name: POSTGRES_USER
+              value: csxl
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: xl-db16
+                  key: POSTGRES_PASSWORD
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/xl-db-ca/service-ca.crt
+          volumeMounts:
+            - name: xl-db-ca
+              mountPath: /etc/xl-db-ca
+              readOnly: true
+      volumes:
+        - name: xl-db-ca
+          configMap:
+            name: openshift-service-ca.crt
