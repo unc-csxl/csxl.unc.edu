@@ -1,4 +1,5 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
 import { Observable, Subscription } from 'rxjs';
 import { filter, map } from 'rxjs/operators';
@@ -64,7 +65,10 @@ export class NavigationComponent implements OnInit, OnDestroy {
     this.summaryPermission$ = this.permission.check('hiring.summary', '*');
     // Reset the admin settings navigation every time the route changes
     router.events
-      .pipe(filter((e) => e instanceof RouterEvent))
+      .pipe(
+        filter((e) => e instanceof RouterEvent),
+        takeUntilDestroyed()
+      )
       .subscribe((_) => {
         navigationAdminGearService.resetAdminSettingsNavigation();
       });

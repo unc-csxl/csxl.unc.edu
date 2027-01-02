@@ -1,0 +1,178 @@
+:host {
+  --tint: color-mix(in srgb, var(--brand) 6%, var(--oauth-surface));
+  min-height: 100dvh;
+  background: var(--tint);
+}
+
+main.narrow {
+  padding-top: clamp(20px, 5vh, 56px);
+  padding-bottom: 28px;
+}
+
+header,
+.intro,
+.message {
+  text-align: center;
+}
+
+header {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.15px;
+}
+
+.xl-logo {
+  display: block;
+  width: 72px;
+  height: 42px;
+  margin: 0 auto 10px;
+  background: var(--brand);
+  mask: url('/assets/lil-logo-light.png') center / contain no-repeat;
+}
+
+section {
+  padding: 26px 30px;
+  margin: 22px 0 0;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 4%);
+}
+
+.intro {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.intro h1 {
+  font-size: 26px !important;
+  line-height: 1.3 !important;
+  font-weight: 400 !important;
+}
+
+h1 bdi,
+strong {
+  font-weight: 700;
+}
+
+h1 span {
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+p strong {
+  color: var(--oauth-on-surface);
+  font-size: inherit;
+}
+
+h2 {
+  margin-top: 18px;
+  font-weight: 600 !important;
+  text-wrap: balance;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 24px;
+  padding: 16px 18px;
+  margin: 10px 0 18px;
+  border-radius: 12px;
+  background: var(--tint);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+dt {
+  color: var(--muted);
+}
+
+dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.trust {
+  margin-bottom: 8px;
+}
+
+.trust + p strong {
+  display: inline-block;
+}
+
+.buttons {
+  margin-top: 22px;
+}
+
+button {
+  min-height: 44px;
+  min-width: 104px;
+}
+
+.message {
+  padding-block: 40px;
+}
+
+.progress {
+  width: min(210px, 85%);
+  height: 4px;
+  margin: 20px auto 0;
+  border-radius: 4px;
+  background: var(--oauth-primary-container);
+  background-image: linear-gradient(var(--brand), var(--brand));
+  background-repeat: no-repeat;
+  background-size: 40% 100%;
+  background-position: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .progress {
+    animation: checking 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes checking {
+  from {
+    background-position: left;
+  }
+  to {
+    background-position: right;
+  }
+}
+
+@media (max-width: 540px) {
+  section {
+    margin-top: 16px;
+    padding: 20px 18px;
+  }
+
+  .xl-logo {
+    width: 60px;
+    height: 35px;
+    margin-bottom: 6px;
+  }
+
+  .intro h1 {
+    font-size: 23px !important;
+  }
+
+  dl {
+    font-size: 14px;
+    gap: 8px 14px;
+    padding: 14px;
+  }
+
+  button {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 380px) {
+  dl {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  dt:not(:first-child) {
+    margin-top: 8px;
+  }
+}

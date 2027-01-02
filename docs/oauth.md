@@ -16,7 +16,7 @@ This is an optional OpenID Connect provider for student applications. Normal dev
 | [Register an app](images/oidc/register.png) | [Save the secret once](images/oidc/credentials.png) |
 | ![New application form](images/oidc/register.png) | ![Masked one-time credentials](images/oidc/credentials.png) |
 | [Update, reset or delete](images/oidc/manage.png) | [Review consent](images/oidc/consent.png) |
-| ![Application settings](images/oidc/manage.png) | ![Consent screen with developer, purpose, profile and destination](images/oidc/consent.png) |
+| ![Application settings](images/oidc/manage.png) | ![Consent screen with the developer, purpose and profile fields](images/oidc/consent.png) |
 
 See also [mobile layout](images/oidc/mobile.png) and [connected apps](images/oidc/connected.png). Screenshots use disposable local accounts and clients.
 
@@ -51,9 +51,11 @@ PID is a nine-digit string. GitHub is a linked username or null. Treat all five 
 
 ## Consent across sign-ins
 
-On first use, CSXL shows the app, developer, callback and profile fields. **Allow access** grants this account’s permission to this client until revoked. A different account or client needs its own approval. Approvals from before remembered consent was enabled need one fresh approval.
+On first use, the [consent screen](images/oidc/consent.png) identifies the app and its developer, explains why it requests access and shows the signed-in user's name, email, PID and ONYEN. The GitHub username appears only when linked. The [mobile view](images/oidc/consent-mobile.png) shows the same information. CSXL validates the registered callback without displaying its URL.
 
-- **Returning users** still start a new authorization code flow with fresh state, nonce and PKCE. The app receives a new short-lived token. The previous approval can carry across browsers and devices. Signing out of CSXL or your app leaves permission in place. End the app’s own session on logout.
+**Allow access** grants this account’s permission to this client until revoked. A different account or client needs its own approval. Approvals from before remembered consent was enabled need one fresh approval.
+
+- **Returning users** still start a new authorization code flow with fresh state, nonce and PKCE. CSXL [checks the existing approval](images/oidc/consent-loading.png) and continues automatically when it covers the request. The app receives a new short-lived token. The previous approval can carry across browsers and devices. Signing out of CSXL or your app leaves permission in place. End the app’s own session on logout.
 - **Request another approval** with the OIDC parameter `prompt=consent`. Leave it out during ordinary sign-in. If a supported request needs scopes beyond the existing grant, the user must approve the expanded access. CSXL currently accepts exactly `openid csxl.profile.read`. Unsupported scopes, resources and audiences are rejected.
 - **Revoke access** in **Profile → Connected apps**, even with Developer Mode off. This removes the grant and invalidates outstanding access tokens for that account and app. Stop using a token when UserInfo returns 401. The next sign-in requires approval. Revocation cannot erase data a client already saved or end its own session.
 

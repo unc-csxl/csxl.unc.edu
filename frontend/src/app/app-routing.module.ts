@@ -4,12 +4,11 @@ import { AppTitleStrategy } from './app-title.strategy';
 import { GateComponent } from './gate/gate.component';
 import { HomeComponent } from './home/home.component';
 import { AboutComponent } from './about/about.component';
-import { SignageComponent } from './signage/signage.component';
+import { NavigationComponent } from './navigation/navigation.component';
 
-const routes: Routes = [
+const navigationRoutes: Routes = [
   HomeComponent.Route,
   AboutComponent.Route,
-  GateComponent.Route,
   {
     path: 'developer',
     title: 'Developer',
@@ -17,22 +16,10 @@ const routes: Routes = [
       import('./oauth/developer.component').then((m) => m.DeveloperComponent)
   },
   {
-    path: 'connect/:step',
-    title: 'Sign in with CSXL',
-    loadComponent: () =>
-      import('./oauth/connect.component').then((m) => m.ConnectComponent)
-  },
-  {
     path: 'connected-apps',
     title: 'Connected apps',
     loadComponent: () =>
       import('./oauth/connected.component').then((m) => m.ConnectedComponent)
-  },
-  {
-    path: 'signage',
-    title: 'XL Signage',
-    loadChildren: () =>
-      import('./signage/signage.module').then((m) => m.SignageModule)
   },
   {
     path: 'coworking',
@@ -109,6 +96,25 @@ const routes: Routes = [
         (m) => m.ApplicationsModule
       )
   }
+];
+
+// Keep sign-in handoffs and signage outside the navigation layout, even
+// while lazy routes and the signed-in profile are loading.
+const routes: Routes = [
+  GateComponent.Route,
+  {
+    path: 'connect/:step',
+    title: 'Sign in with CSXL',
+    loadComponent: () =>
+      import('./oauth/connect.component').then((m) => m.ConnectComponent)
+  },
+  {
+    path: 'signage',
+    title: 'XL Signage',
+    loadChildren: () =>
+      import('./signage/signage.module').then((m) => m.SignageModule)
+  },
+  { path: '', component: NavigationComponent, children: navigationRoutes }
 ];
 
 @NgModule({

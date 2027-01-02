@@ -1,0 +1,74 @@
+<main class="narrow">
+  <header>
+    <span class="xl-logo" aria-hidden="true"></span>
+    UNC CS Experience Labs
+  </header>
+
+  @if (error()) {
+    <section class="message" role="alert">
+      <h1>Sign-in could not be completed</h1>
+      <p>Return to the application and start sign-in again.</p>
+    </section>
+  } @else if (preview(); as request) {
+    <section aria-labelledby="sign-in-title">
+      <div class="intro">
+        <h1 id="sign-in-title">
+          <bdi>{{ request.app.name }}</bdi
+          >&ngsp;<span>Sign in</span>
+        </h1>
+        <p>
+          Community application by
+          <strong dir="auto">{{ request.owner }}</strong>
+        </p>
+      </div>
+
+      <h2>Why this app requests access</h2>
+      <p dir="auto">{{ request.app.description }}</p>
+
+      <h2>What will this app be able to read?</h2>
+      <dl>
+        <dt>Name</dt>
+        <dd>{{ account?.first_name }} {{ account?.last_name }}</dd>
+        <dt>Email</dt>
+        <dd>{{ account?.email }}</dd>
+        <dt>PID</dt>
+        <dd>{{ account?.pid?.toString()?.padStart(9, '0') }}</dd>
+        <dt>ONYEN</dt>
+        <dd>{{ account?.onyen }}</dd>
+        @if (account?.github; as github) {
+          <dt>GitHub Username</dt>
+          <dd>{{ github }}</dd>
+        }
+      </dl>
+
+      <p class="trust">
+        Only allow access if you trust this developer. The app can save your
+        data.
+      </p>
+      <p>
+        CSXL remembers your approval after you sign out. Revoke access anytime
+        in
+        <strong>Profile → Connected apps</strong>.
+      </p>
+      <div class="buttons">
+        <button
+          mat-stroked-button
+          [disabled]="busy()"
+          (click)="decide(request, false)">
+          Deny
+        </button>
+        <button
+          mat-flat-button
+          [disabled]="busy()"
+          (click)="decide(request, true)">
+          Allow access
+        </button>
+      </div>
+    </section>
+  } @else {
+    <section class="message" role="status" aria-atomic="true">
+      <h1>{{ status() }}</h1>
+      <div class="progress" aria-hidden="true"></div>
+    </section>
+  }
+</main>
