@@ -1,6 +1,6 @@
 # Database Documentation
 
-[Production PostgreSQL 16 migration plan](postgresql16-migration.md)
+[Production PostgreSQL 16 cutover and rollback](postgresql16-migration.md)
 
 This project uses PostgreSQL for its data persistence tier.
 
@@ -8,7 +8,7 @@ This project uses PostgreSQL for its data persistence tier.
 
 One of the key design goals of database concerns in our development environment is that it is stress-free to completely reset its state back to a working baseline. This means you can delete the entire database directly, and recreate it, or merely just reset its data, in a scripted way.
 
-The development container's `.devcontainer/docker-compose.yml` file specifies the `db` service based on the official `postgres:15.2` Docker Hub image. Its configuration settings are specified in environment variables in the `backend/.env` directory.
+The default [devcontainer](../.devcontainer/docker-compose.yml) runs only `httpd` and `db`. The database uses the official `postgres:16` image, matching CI. Keep the same `backend/.env` file. No service certificates or OAuth settings are required for local development.
 
 By convention, our development database's environment settings are:
 
@@ -20,9 +20,37 @@ POSTGRES_PORT=5432
 POSTGRES_DATABASE=csxl
 ~~~
 
+### Keeping local PostgreSQL 15 data
+
+The PostgreSQL 16 service uses the new volume `csxl.unc.edu-postgres16`. Docker keeps the old `csxl.unc.edu-postgres` volume. Never attach that volume to PostgreSQL 16 or run `docker compose down -v` to upgrade. For ordinary demo data, rebuild the container and follow the [usual create and reset steps](get_started.md#start-the-dev-container).
+
+To keep custom local data, stop Honcho and other writers. Run the following in a **host terminal** from the repository root while the old database is still running. Use the actual Dev Containers project from `docker compose ls` if its name differs. These commands use the database container's own matching tools.
+
+```sh
+project=csxluncedu_devcontainer
+csxl_db_exec() { docker compose -p "$project" -f .devcontainer/docker-compose.yml exec -T db "$@"; }
+backup=$(mktemp -d)
+csxl_db_exec sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DATABASE"' > "$backup/dev.dump"
+csxl_db_exec pg_restore --list < "$backup/dev.dump" > /dev/null
+```
+
+Rebuild the devcontainer on the new branch. **Skip create and reset** for this path. In the same host terminal, confirm version 16, create a new empty database and restore. Stop if the database already exists.
+
+```sh
+csxl_db_exec postgres --version
+csxl_db_exec sh -ec 'createdb -U "$POSTGRES_USER" "$POSTGRES_DATABASE" &&
+  pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DATABASE" --single-transaction --no-owner --no-acl' < "$backup/dev.dump"
+```
+
+Check your local records before discarding the export. If you already rebuilt, reopening the old checkout under the same Compose project reconnects the old volume. Keep both volumes until you are satisfied. A demo reset overwrites restored data.
+
+### Student staging
+
+The application image and the existing five connection variables stay the same. No production manifests, Hydra services or extra TLS settings are needed. For a new environment choose PostgreSQL 16 in the existing database provisioning workflow. Existing staging databases can upgrade independently. Stop writers, take a logical dump, restore into a fresh database using its owner and verify it before switching the existing host and credentials. Keep the old volume for rollback. A branch update alone does not upgrade a running database.
+
 ### Creating a Database
 
-The development script to create the `csxl` database in PostgeSQL is in `backend/script/create_database.py`
+The development script to create the `csxl` database in PostgreSQL is in `backend/script/create_database.py`
 
 To execute the script: `uv run --project backend python -m backend.script.create_database`
 
