@@ -1,8 +1,8 @@
 """Definition of SQLAlchemy table-backed object mapping entity for Users."""
 
-from sqlalchemy import Boolean, Integer, String
+from sqlalchemy import Boolean, Integer, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from backend.entities.academics.section_member_entity import SectionMemberEntity
 from backend.models.academics.section_member import SectionMember
@@ -10,6 +10,13 @@ from .entity_base import EntityBase
 from .user_role_table import user_role_table
 from ..models import User, PublicUser
 from .article_author_entity import article_author_table
+
+if TYPE_CHECKING:
+    from .academics.hiring.hiring_assignment_entity import HiringAssignmentEntity
+    from .application_entity import ApplicationEntity
+    from .article_entity import ArticleEntity
+    from .permission_entity import PermissionEntity
+    from .role_entity import RoleEntity
 
 __authors__ = ["Kris Jordan", "Matt Vu", "Ajay Gandecha"]
 __copyright__ = "Copyright 2023 - 2024"
@@ -47,6 +54,10 @@ class UserEntity(EntityBase):
     # Checks whether or not the user has accepted community agreement
     accepted_community_agreement: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
+    )
+    # Only the signed-in user's private profile exposes this navigation preference.
+    developer_mode: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
     )
     # Bio of the user
     bio: Mapped[str | None] = mapped_column(String(), nullable=True)

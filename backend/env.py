@@ -23,3 +23,34 @@ def getenv(variable: str) -> str:
         return value
     else:
         raise NameError(f"Error: {variable} Environment Variable not Defined")
+
+
+# OAuth is opt-in. Incomplete settings leave all issuer routes disabled.
+HYDRA_ADMIN_URL = os.getenv("HYDRA_ADMIN_URL", "").rstrip("/")
+HYDRA_ISSUER_URL = os.getenv("HYDRA_ISSUER_URL", "").rstrip("/")
+HYDRA_ADMIN_TOKEN = os.getenv("HYDRA_ADMIN_TOKEN", "")
+HYDRA_ADMIN_CA = os.getenv("HYDRA_ADMIN_CA", "")
+
+
+def _oauth_issuer() -> str | None:
+    """Allow an unprotected Admin API only inside the optional local stack."""
+    if not HYDRA_ADMIN_URL or not HYDRA_ISSUER_URL:
+        return None
+    if (
+        os.getenv("MODE") == "development"
+        and HYDRA_ADMIN_URL == "http://hydra:4445"
+        and HYDRA_ISSUER_URL == "http://localhost:4444"
+        and not HYDRA_ADMIN_TOKEN
+    ):
+        return HYDRA_ISSUER_URL
+    if (
+        HYDRA_ADMIN_URL.startswith("https://")
+        and HYDRA_ISSUER_URL.startswith("https://")
+        and len(HYDRA_ADMIN_TOKEN) >= 32
+        and HYDRA_ADMIN_CA
+    ):
+        return HYDRA_ISSUER_URL
+    return None
+
+
+OAUTH_ISSUER = _oauth_issuer()

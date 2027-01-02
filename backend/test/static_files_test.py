@@ -50,3 +50,10 @@ def test_static_file_ranges_still_work(client):
 def test_encoded_traversal_cannot_read_outside_static_root(client):
     response = client.get("/%2e%2e/outside.txt")
     assert "outside the static root" not in response.text
+
+
+def test_disabled_oidc_and_consent_page(client: TestClient) -> None:
+    assert client.get("/api/oidc/apps").status_code == 404
+    response = client.get("/connect/consent")
+    assert response.headers["content-security-policy"] == "frame-ancestors 'none'"
+    assert response.headers["referrer-policy"] == "no-referrer"

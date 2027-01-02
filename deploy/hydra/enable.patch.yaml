@@ -1,0 +1,26 @@
+# Strategic merge patch applied separately, only after verifying Hydra.
+spec:
+  template:
+    spec:
+      containers:
+        - name: csxl-unc-edu
+          env:
+            - name: HYDRA_ISSUER_URL
+              value: https://csxl-oauth-dept-experiencelabs.apps.cloudapps.unc.edu
+            - name: HYDRA_ADMIN_URL
+              value: https://hydra.dept-experiencelabs.svc:8445
+            - name: HYDRA_ADMIN_CA
+              value: /etc/hydra-ca/service-ca.crt
+            - name: HYDRA_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hydra-admin
+                  key: HYDRA_ADMIN_TOKEN
+          volumeMounts:
+            - name: hydra-service-ca
+              mountPath: /etc/hydra-ca
+              readOnly: true
+      volumes:
+        - name: hydra-service-ca
+          configMap:
+            name: hydra-service-ca

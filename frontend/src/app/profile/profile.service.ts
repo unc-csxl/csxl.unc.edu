@@ -1,5 +1,11 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, Signal, WritableSignal, signal } from '@angular/core';
+import {
+  Injectable,
+  Signal,
+  WritableSignal,
+  computed,
+  signal
+} from '@angular/core';
 import { Observable, ReplaySubject, Subject, tap } from 'rxjs';
 import { AuthenticationService } from '../authentication.service';
 
@@ -27,6 +33,7 @@ export interface Profile {
   github_id: number | null;
   github_avatar: string | null;
   registered: boolean;
+  oauth_issuer?: string;
   role: number;
   permissions: Permission[];
   accepted_community_agreement: boolean;
@@ -37,6 +44,7 @@ export interface Profile {
 
 export interface PersonalProfile extends Profile {
   pending_ta_offers: PendingTAOffer[];
+  developer_mode?: boolean;
 }
 
 export interface PublicProfile {
@@ -61,6 +69,11 @@ export class ProfileService {
   private profileSignal: WritableSignal<PersonalProfile | undefined> =
     signal(undefined);
   public profile = this.profileSignal.asReadonly();
+
+  readonly developerMode = computed(() => {
+    const profile = this.profile();
+    return Boolean(profile?.oauth_issuer && profile.developer_mode);
+  });
 
   private profileSubject: Subject<PersonalProfile | undefined> =
     new ReplaySubject(1);
@@ -102,6 +115,20 @@ export class ProfileService {
   private setProfile(profile: PersonalProfile | undefined) {
     this.profileSignal.set(profile);
     this.profileSubject.next(profile);
+  }
+
+  setDeveloperMode(enabled: boolean): Observable<void> {
+    const id = this.profile()?.id;
+    return this.http
+      .patch<void>('/api/profile', { developer_mode: enabled })
+      .pipe(
+        tap(() => {
+          const current = this.profile();
+          if (current && current.id === id) {
+            this.setProfile({ ...current, developer_mode: enabled });
+          }
+        })
+      );
   }
 
   put(profile: Profile) {

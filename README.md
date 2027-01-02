@@ -9,6 +9,7 @@ The Experience Labs' (XL) mission is to accelerate technical experience and buil
 * [Branch, Pull Request, and Code Review Practices](docs/branches.md)
 * [Database Concerns](docs/database.md)
 * [Authentication, Authorization, and Permissions](docs/auth.md)
+* [Sign in with CSXL for student apps (optional)](docs/oauth.md)
 * [Testing Tools](docs/testing.md)
 * [Debugging Tools](docs/debugging.md)
 

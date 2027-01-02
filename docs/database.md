@@ -1,5 +1,7 @@
 # Database Documentation
 
+[Production PostgreSQL 16 migration plan](postgresql16-migration.md)
+
 This project uses PostgreSQL for its data persistence tier.
 
 ## Development Concerns

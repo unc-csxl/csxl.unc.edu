@@ -1,4 +1,6 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter, take } from 'rxjs';
 import { FormBuilder, Validators } from '@angular/forms';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, Route, Router } from '@angular/router';
@@ -22,6 +24,7 @@ export class ProfileEditorComponent implements OnInit {
     resolve: { profile: profileResolver }
   };
 
+  private destroyRef = inject(DestroyRef);
   public profile: Profile;
   public token: string;
   public showToken: boolean = false;
@@ -37,7 +40,7 @@ export class ProfileEditorComponent implements OnInit {
   });
 
   constructor(
-    route: ActivatedRoute,
+    private route: ActivatedRoute,
     protected formBuilder: FormBuilder,
     protected profileService: ProfileService,
     protected snackBar: MatSnackBar,
@@ -96,8 +99,27 @@ export class ProfileEditorComponent implements OnInit {
   }
 
   private onSuccess(profile: Profile) {
-    this.router.navigate(['/profile']);
+    const resume =
+      this.route.snapshot.queryParamMap.get('resume') === 'oauth' &&
+      sessionStorage.getItem('csxl.login');
     this.snackBar.open('Profile Saved', '', { duration: 2000 });
+    if (!resume) {
+      this.router.navigate(['/profile']);
+      return;
+    }
+
+    // A full-page redirect to Hydra would dismiss the agreement dialog.
+    // Wait for the dialog's own profile update to finish before leaving CSXL.
+    this.profileService.profile$
+      .pipe(
+        filter(
+          (user) =>
+            user?.id === profile.id && !!user?.accepted_community_agreement
+        ),
+        take(1),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => this.router.navigateByUrl('/connect/resume'));
   }
 
   private onError(err: any) {

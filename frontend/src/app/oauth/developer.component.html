@@ -1,0 +1,336 @@
+<main [attr.aria-busy]="busy()">
+  @if (!ready()) {
+    @if (error()) {
+      <p role="alert">{{ error() }}</p>
+      <button mat-button (click)="load()">Retry</button>
+    } @else {
+      <p role="status">Loading applications…</p>
+    }
+  } @else if (view() === 'list') {
+    <div class="row top">
+      <div>
+        <h1>OAuth applications</h1>
+        <p>Let people sign in to your app with their CSXL account.</p>
+      </div>
+      <button
+        mat-flat-button
+        (click)="edit(null)"
+        [disabled]="apps().length >= 20">
+        <mat-icon>add</mat-icon> New application
+      </button>
+    </div>
+    @if (apps().length === 20) {
+      <p>You've reached the limit of 20 applications.</p>
+    }
+    <section class="registry">
+      @for (app of apps(); track app.client_id) {
+        <button class="row item" (click)="show(app)">
+          <mat-icon class="tile">{{
+            app.kind === 'server' ? 'dns' : 'web'
+          }}</mat-icon>
+          <div class="grow">
+            <h2>{{ app.name }}</h2>
+            <p>{{ app.description }}</p>
+          </div>
+          <span class="tag">{{
+            app.kind === 'server' ? 'Web server' : 'Browser'
+          }}</span>
+          <mat-icon>chevron_right</mat-icon>
+        </button>
+      } @empty {
+        <div class="empty">
+          <mat-icon class="tile">code</mat-icon>
+          <h2>Create your first application</h2>
+          <p>Register a callback URL to get a client ID and set up sign-in.</p>
+        </div>
+      }
+    </section>
+    <section>
+      <h2>OpenID Connect</h2>
+      <p>
+        Use authorization code with PKCE (S256), state and nonce. Access tokens
+        expire after five minutes.
+      </p>
+      <div class="row field">
+        <div class="grow">
+          <strong>Issuer</strong><code>{{ issuer() }}</code>
+        </div>
+        <button
+          mat-icon-button
+          aria-label="Copy issuer"
+          (click)="copy(issuer()!)">
+          <mat-icon>content_copy</mat-icon>
+        </button>
+      </div>
+      <div class="row field">
+        <div class="grow">
+          <strong>Scopes</strong><code>openid csxl.profile.read</code>
+        </div>
+        <button
+          mat-icon-button
+          aria-label="Copy scopes"
+          (click)="copy('openid csxl.profile.read')">
+          <mat-icon>content_copy</mat-icon>
+        </button>
+      </div>
+    </section>
+  } @else if (view() === 'form') {
+    <button
+      class="back"
+      mat-button
+      (click)="show(current())"
+      [disabled]="busy()">
+      <mat-icon>arrow_back</mat-icon>{{ current()?.name ?? 'Applications' }}
+    </button>
+    <h1>{{ current() ? 'Edit application' : 'New application' }}</h1>
+    <p>People will see this information when you ask to read their profile.</p>
+    <form (ngSubmit)="save()">
+      <section>
+        <label for="name">Application name</label>
+        <input
+          id="name"
+          name="name"
+          [(ngModel)]="form.name"
+          maxlength="64"
+          placeholder="Study groups"
+          required />
+        <label for="description">What will your app use the profile for?</label>
+        <textarea
+          id="description"
+          name="description"
+          [(ngModel)]="form.description"
+          maxlength="240"
+          rows="2"
+          placeholder="Describe the purpose of your app."
+          required></textarea>
+        @if (!current()) {
+          <fieldset>
+            <legend>Application type</legend>
+            <div class="types">
+              @for (kind of ['server', 'browser']; track kind) {
+                <label class="choice" [class.selected]="form.kind === kind">
+                  <input
+                    type="radio"
+                    name="kind"
+                    [(ngModel)]="form.kind"
+                    [value]="kind" />
+                  <span
+                    ><strong>{{
+                      kind === 'server' ? 'Web server' : 'Browser'
+                    }}</strong>
+                    <p>
+                      {{
+                        kind === 'server'
+                          ? 'Stores a client secret on a backend.'
+                          : 'Uses PKCE without a client secret.'
+                      }}
+                    </p></span
+                  >
+                </label>
+              }
+            </div>
+          </fieldset>
+        }
+        <label for="uri0">Callback URLs</label>
+        <p>
+          Use exact HTTPS paths on one domain. For local testing, include a
+          localhost port.
+        </p>
+        @for (uri of form.redirect_uris; track $index) {
+          <div class="row">
+            <input
+              [attr.aria-label]="'Callback URL ' + ($index + 1)"
+              [id]="'uri' + $index"
+              [name]="'uri' + $index"
+              [(ngModel)]="form.redirect_uris[$index]"
+              maxlength="1024"
+              placeholder="https://example.com/oauth/callback"
+              required />
+            @if (form.redirect_uris.length > 1) {
+              <button
+                type="button"
+                mat-icon-button
+                aria-label="Remove callback"
+                (click)="form.redirect_uris.splice($index, 1)">
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+          </div>
+        }
+        @if (form.redirect_uris.length < 5) {
+          <button
+            type="button"
+            mat-button
+            class="back"
+            (click)="form.redirect_uris.push('')">
+            <mat-icon>add</mat-icon>Add callback URL
+          </button>
+        }
+        <div class="row permission">
+          <mat-icon>badge</mat-icon>
+          <div>
+            <strong>Read the signed-in user's profile</strong>
+            <p>Name, email, PID, Onyen and linked GitHub username</p>
+          </div>
+        </div>
+      </section>
+      @if (error()) {
+        <p role="alert">{{ error() }}</p>
+      }
+      <div class="buttons">
+        <button
+          type="button"
+          mat-button
+          (click)="show(current())"
+          [disabled]="busy()">
+          Cancel
+        </button>
+        <button type="submit" mat-flat-button [disabled]="busy()">
+          {{ current() ? 'Save changes' : 'Create application' }}
+        </button>
+      </div>
+    </form>
+  } @else if (current(); as app) {
+    <button class="back" mat-button (click)="show(null)" [disabled]="busy()">
+      <mat-icon>arrow_back</mat-icon>Applications
+    </button>
+    <div class="row top">
+      <mat-icon class="tile">{{
+        app.kind === 'server' ? 'dns' : 'web'
+      }}</mat-icon>
+      <div class="grow">
+        <h1>{{ app.name }}</h1>
+        <p>{{ app.description }}</p>
+      </div>
+      <button
+        mat-stroked-button
+        (click)="edit(app)"
+        [disabled]="busy() || !!secret()">
+        <mat-icon>edit</mat-icon>Edit
+      </button>
+    </div>
+    @if (secret(); as value) {
+      <section class="highlight" aria-live="polite">
+        <h2>Save your client secret now</h2>
+        <p>
+          This is the only time you can view it. Store it on your server and
+          keep it out of source control.
+        </p>
+        <div class="row field">
+          <code class="grow">{{
+            reveal() ? value : '••••••••••••••••••••••••'
+          }}</code>
+          <button
+            mat-icon-button
+            [attr.aria-label]="reveal() ? 'Hide secret' : 'Show secret'"
+            (click)="reveal.set(!reveal())">
+            <mat-icon>{{
+              reveal() ? 'visibility_off' : 'visibility'
+            }}</mat-icon>
+          </button>
+          <button mat-stroked-button (click)="copy(value)">
+            <mat-icon>content_copy</mat-icon>Copy secret
+          </button>
+        </div>
+        <button mat-button class="back" (click)="clearSecret()">
+          <mat-icon>check</mat-icon>I've saved my secret
+        </button>
+      </section>
+    }
+    <section>
+      <h2>Sign-in settings</h2>
+      <div class="row field">
+        <div class="grow">
+          <strong>Client ID</strong><code>{{ app.client_id }}</code>
+        </div>
+        <button
+          mat-icon-button
+          aria-label="Copy client ID"
+          (click)="copy(app.client_id)">
+          <mat-icon>content_copy</mat-icon>
+        </button>
+      </div>
+      <div class="field">
+        <strong>Callback URLs</strong>
+        @for (url of app.redirect_uris; track url) {
+          <code>{{ url }}</code>
+        }
+      </div>
+      <div class="field">
+        <strong>Client authentication</strong>
+        <p>
+          {{
+            app.kind === 'server'
+              ? 'Web server · Client secret (HTTP Basic)'
+              : 'Browser · No client secret'
+          }}
+          · PKCE (S256)
+        </p>
+      </div>
+      <div class="field">
+        <strong>Access</strong>
+        <p>
+          Read the signed-in user's name, email, PID, Onyen and GitHub username.
+        </p>
+      </div>
+    </section>
+    @if (!secret()) {
+      <section>
+        @if (confirmation(); as action) {
+          <h2>
+            {{
+              action === 'reset'
+                ? 'Replace the client secret?'
+                : 'Delete this application?'
+            }}
+          </h2>
+          <p>
+            {{
+              action === 'reset'
+                ? 'The current secret will stop working immediately. Update your server with the new one.'
+                : 'This will stop sign-in, revoke access tokens and permanently remove this registration.'
+            }}
+          </p>
+          <div class="buttons">
+            <button
+              mat-button
+              [disabled]="busy()"
+              (click)="confirmation.set(null)">
+              Cancel
+            </button>
+            <button mat-flat-button [disabled]="busy()" (click)="confirm(app)">
+              {{ action === 'reset' ? 'Replace secret' : 'Confirm deletion' }}
+            </button>
+          </div>
+        } @else {
+          @if (app.kind === 'server') {
+            <div class="row top">
+              <div class="grow">
+                <strong>Client secret</strong>
+                <p>Replace a lost or compromised secret.</p>
+              </div>
+              <button mat-stroked-button (click)="confirmation.set('reset')">
+                Reset secret
+              </button>
+            </div>
+          }
+          <div class="row field top">
+            <div class="grow">
+              <strong>Delete application</strong>
+              <p>Stop sign-in and revoke access for all users.</p>
+            </div>
+            <button
+              mat-button
+              class="danger"
+              (click)="confirmation.set('delete')">
+              Delete application
+            </button>
+          </div>
+        }
+      </section>
+    }
+    @if (error()) {
+      <p role="alert">{{ error() }}</p>
+    }
+  }
+</main>

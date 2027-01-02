@@ -60,7 +60,9 @@
   },
   "pnpm": {
     "overrides": {
-      "@angular/cli@21.2.29>pacote": "-"
+      "@angular/cli@21.2.29>pacote": "-",
+      "parse5@>=7 <8.1.1": "8.1.1",
+      "@angular/build@21.2.33>beasties": "0.5.7"
     },
     "packageExtensions": {
       "@angular/cli@21.2.29": {

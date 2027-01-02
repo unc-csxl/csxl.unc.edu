@@ -1,0 +1,264 @@
+:host {
+  display: block;
+  color: var(--oauth-on-surface);
+  --line: var(--oauth-outline-variant);
+  --muted: var(--oauth-on-surface-variant);
+  --brand: var(--oauth-primary);
+}
+main {
+  max-width: 808px;
+  margin: 0 auto;
+  padding: 28px 24px 56px;
+  overflow-wrap: anywhere;
+}
+main.narrow {
+  max-width: 638px;
+}
+.row,
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.top {
+  justify-content: space-between;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+h1,
+h2,
+strong,
+label,
+legend {
+  font-weight: 500;
+}
+h1 {
+  font-size: 28px;
+  line-height: 1.22;
+  letter-spacing: -0.45px;
+  margin: 0;
+}
+h2 {
+  font-size: 19px;
+  line-height: 1.45;
+  margin: 0;
+}
+strong,
+label,
+legend {
+  font-size: 15px;
+  line-height: 22px;
+}
+p {
+  color: var(--muted);
+  line-height: 1.5;
+  margin: 4px 0 0;
+}
+code {
+  display: block;
+  margin: 5px 0;
+  font-size: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+section {
+  background: var(--oauth-surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 22px 24px;
+  margin: 20px 0;
+}
+.tile,
+.permission,
+.highlight {
+  color: var(--oauth-on-primary-container);
+  background: var(--oauth-primary-container);
+}
+.tile {
+  padding: 12px;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+}
+mat-icon,
+button:not(.item) {
+  flex-shrink: 0;
+}
+.registry {
+  padding: 0;
+  overflow: hidden;
+}
+.item {
+  padding: 22px 24px;
+  text-align: left;
+  width: 100%;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.item:hover,
+.choice:hover {
+  background: var(--oauth-surface-container-high);
+}
+.item:focus-visible {
+  outline-offset: -4px;
+}
+.item + .item {
+  border-top: 1px solid var(--line);
+}
+.tag {
+  font-size: 13px;
+  border: 1px solid var(--line);
+  padding: 4px 12px;
+  border-radius: 24px;
+  color: var(--muted);
+}
+.empty {
+  text-align: center;
+  padding: 50px 20px;
+}
+.empty h2 {
+  margin-top: 14px;
+}
+.field {
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+}
+section > .field:first-child {
+  padding: 0;
+  margin: 0;
+  border: none;
+}
+button.back {
+  margin: 0 0 10px -12px;
+}
+input:not([type='radio']),
+textarea {
+  width: 100%;
+  display: block;
+  margin: 7px 0 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--oauth-outline);
+  background: transparent;
+  color: inherit;
+  line-height: 1.4;
+  font: inherit;
+  box-sizing: border-box;
+}
+input:focus,
+textarea:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+label,
+fieldset {
+  display: block;
+  margin-top: 18px;
+}
+label:first-child {
+  margin-top: 0;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+}
+.types {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 7px;
+}
+.choice {
+  cursor: pointer;
+  padding: 14px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  margin: 0;
+}
+.choice input {
+  accent-color: var(--brand);
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.choice.selected {
+  border-color: var(--brand);
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+.choice p {
+  font-weight: 400;
+  margin: 1px 0 0;
+}
+.permission {
+  padding: 14px 16px;
+  border-radius: 12px;
+  margin-top: 12px;
+}
+.permission p,
+.highlight p {
+  color: inherit;
+}
+.highlight {
+  border: 0;
+}
+.highlight .field {
+  border: 0;
+  background: var(--oauth-surface);
+  color: var(--oauth-on-surface);
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.highlight button.back {
+  margin-bottom: -10px;
+  margin-top: 6px;
+}
+.buttons {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+button.danger,
+p[role='alert'] {
+  color: var(--oauth-error);
+}
+@media (max-width: 680px) {
+  main {
+    padding: 20px 14px;
+  }
+  .top {
+    flex-wrap: wrap;
+  }
+  .top .grow {
+    min-width: 60%;
+  }
+  .tag {
+    display: none;
+  }
+  section,
+  .item {
+    padding: 16px;
+  }
+  .types {
+    grid-template-columns: 1fr;
+  }
+  .row {
+    gap: 10px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  .highlight .field {
+    flex-wrap: wrap;
+  }
+  .highlight code {
+    min-width: 75%;
+  }
+}
