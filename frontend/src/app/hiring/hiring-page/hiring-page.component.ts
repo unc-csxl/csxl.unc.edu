@@ -48,7 +48,9 @@ export class HiringPageComponent {
         takeUntilDestroyed()
       )
       .subscribe(() => this.update());
-    this.update(false);
+    // On a direct URL the navigation layout can create this outlet after
+    // NavigationEnd. Select the default tab now if navigation already finished.
+    this.update(router.currentNavigation() === null);
   }
   private update(navigate = true) {
     const nav: HiringNavigation = this.route.snapshot.data['hiringNavigation'];
